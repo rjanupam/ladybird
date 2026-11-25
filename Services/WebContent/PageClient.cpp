@@ -2124,6 +2124,9 @@ void PageClient::page_did_close()
     if (page().has_local_traversable() && page().local_traversable()->has_compositor_context())
         page().local_traversable()->compositor_context().stop_presenting_to_client();
 
+    // NB: The vim keys hold the closed page's mode and hints, which nothing is left to type at.
+    client().page_did_close(m_id);
+
     // FIXME: Rename this IPC call
     client().async_did_close_browsing_context(m_id);
     client().drop_requested_extension_resources(m_id);

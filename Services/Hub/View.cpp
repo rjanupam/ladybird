@@ -398,6 +398,14 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_close = forward_event<Messages::HubClient::ViewClose>(*this);
     on_link_hover = forward_event<Messages::HubClient::ViewLinkHover>(*this);
     on_link_unhover = forward_event<Messages::HubClient::ViewLinkUnhover>(*this);
+    on_vim_command = [forward = forward_event<Messages::HubClient::ViewVimCommand>(*this)](String const& command, String const& argument, u32 count) {
+        // NB: The vimrc is read here, where the pages get it from, so the views here read it again.
+        if (command == "reloadVimrc"sv) {
+            WebView::ViewImplementation::reload_vim_config();
+            return;
+        }
+        forward(command, argument, count);
+    };
     on_title_change = forward_event<Messages::HubClient::ViewTitleChange>(*this);
     on_url_change = forward_event<Messages::HubClient::ViewUrlChange>(*this);
     on_loading_state_change = forward_event<Messages::HubClient::ViewLoadingStateChange>(*this);

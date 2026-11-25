@@ -19,9 +19,6 @@ use super::{
     NavigableScrolling, ScrollBehavior, ScrollKind, UserScrollGestureHold, UserScrollInput, on_main_thread, point,
 };
 
-// FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
-const ARROW_KEY_SCROLL_DISTANCE: i64 = 100;
-
 /// Lends the hold of the held scroll key to the input being handled until it is dropped.
 struct LentHold<'a> {
     scrolling: &'a NavigableScrolling,
@@ -181,29 +178,30 @@ impl NavigableScrolling {
     }
 
     /// The default action of a key that scrolls `document`, the active document, from `scroll_target`, where nothing
-    /// else takes the key.
+    /// else takes the key. An arrow key scrolls by `line_distance`, and a page key by `page_fraction` of a page.
     pub(super) fn scroll_for_key(
         &self,
         document: &NodeCell,
         scroll_target: Option<&NodeCell>,
         key: u32,
         scroll: KeyScroll,
+        line_distance: CssPixels,
+        page_fraction: f64,
     ) {
         let boxes = KeyScrollBoxes {
             scrolling: self,
             document,
             scroll_target,
         };
-        let arrow = CssPixels::from_integer(ARROW_KEY_SCROLL_DISTANCE);
         let zero = CssPixels::default();
         let extent = CssPixels::from_raw(i32::MAX);
         match scroll {
-            KeyScroll::Up => self.scroll_by_for_key_input(&boxes, key, point(zero, -arrow)),
-            KeyScroll::Down => self.scroll_by_for_key_input(&boxes, key, point(zero, arrow)),
-            KeyScroll::Left => self.scroll_by_for_key_input(&boxes, key, point(-arrow, zero)),
-            KeyScroll::Right => self.scroll_by_for_key_input(&boxes, key, point(arrow, zero)),
-            KeyScroll::PageUp => self.scroll_by_page_for_key_input(&boxes, key, true),
-            KeyScroll::PageDown => self.scroll_by_page_for_key_input(&boxes, key, false),
+            KeyScroll::Up => self.scroll_by_for_key_input(&boxes, key, point(zero, -line_distance)),
+            KeyScroll::Down => self.scroll_by_for_key_input(&boxes, key, point(zero, line_distance)),
+            KeyScroll::Left => self.scroll_by_for_key_input(&boxes, key, point(-line_distance, zero)),
+            KeyScroll::Right => self.scroll_by_for_key_input(&boxes, key, point(line_distance, zero)),
+            KeyScroll::PageUp => self.scroll_by_page_for_key_input(&boxes, key, true, page_fraction),
+            KeyScroll::PageDown => self.scroll_by_page_for_key_input(&boxes, key, false, page_fraction),
             // https://drafts.csswg.org/css-scroll-snap-1/#scroll-types
             // Scrolling to the beginning or end is an absolute scroll.
             KeyScroll::ToTheBeginning => self.scroll_to_extent_for_key_input(&boxes, key, -extent),
@@ -236,12 +234,16 @@ impl NavigableScrolling {
         );
     }
 
-    fn scroll_by_page_for_key_input(&self, boxes: &KeyScrollBoxes<'_>, key: u32, backward: bool) {
+    fn scroll_by_page_for_key_input(&self, boxes: &KeyScrollBoxes<'_>, key: u32, backward: bool, page_fraction: f64) {
+        let page_distance = |scrolling_box: ScrollBox<'_>| {
+            let distance = scrolling_box.page_scroll_distance().to_double() * page_fraction;
+            CssPixels::nearest_value_for(distance.max(1.0))
+        };
         let intent = SnapSelectionStrategyType::EndPositionAndDirection;
         let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
         let direction = CssPixels::from_integer(if backward { -1 } else { 1 });
         if let Some(scrolling_box) = boxes.scrolling_box_for_key_input(point(CssPixels::default(), direction)) {
-            let delta = point(CssPixels::default(), direction * scrolling_box.page_scroll_distance());
+            let delta = point(CssPixels::default(), direction * page_distance(scrolling_box));
             if self.continued_scroll_step_moves(scrolling_box, delta, ScrollAnimationKind::Keyboard)
                 && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent)
             {
@@ -251,7 +253,7 @@ impl NavigableScrolling {
         let Some(viewport) = boxes.layout_box(boxes.document) else {
             return;
         };
-        let delta = point(CssPixels::default(), direction * viewport.page_scroll_distance());
+        let delta = point(CssPixels::default(), direction * page_distance(viewport));
         if !boxes.viewport_is_in_scroll_chain_for_key_input(delta) {
             return;
         }

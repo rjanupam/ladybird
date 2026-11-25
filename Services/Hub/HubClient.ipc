@@ -536,6 +536,7 @@ endpoint HubClient
     view_discard(u64 view_id) =|
     view_link_hover(u64 view_id, URL::URL url) =|
     view_link_unhover(u64 view_id) =|
+    view_vim_command(u64 view_id, String command, String argument, u32 count) =|
     view_title_change(u64 view_id, Utf16String title) =|
     view_url_change(u64 view_id, URL::URL url) =|
     view_loading_state_change(u64 view_id, bool is_loading) =|

@@ -23,7 +23,7 @@
 namespace Web::PointerLock {
 
 // https://w3c.github.io/pointerlock/#dfn-pointer-lock-target
-GC::Ptr<DOM::Element> pointer_lock_target(Page const&);
+WEB_API GC::Ptr<DOM::Element> pointer_lock_target(Page const&);
 
 // https://w3c.github.io/pointerlock/#dfn-exit-pointer-lock, with the user agent's pointer-lock target, as the page
 // closes. A pending lock request is forgotten.

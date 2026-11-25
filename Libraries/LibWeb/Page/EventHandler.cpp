@@ -9,7 +9,9 @@
 
 #include <AK/AnyOf.h>
 #include <AK/Debug.h>
+#include <AK/Function.h>
 #include <AK/Math.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/TemporaryChange.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibGC/Heap.h>
@@ -1785,6 +1787,8 @@ GC::Ptr<DOM::Node> EventHandler::scroll_target_for_key_input() const
     auto document = m_navigable->active_document();
     if (!document)
         return nullptr;
+    if (m_is_scrolling_navigation_fallback)
+        return m_navigation_scroll_fallback.ptr();
     if (auto focused_area = document->focused_area())
         return focused_area;
     // Clicking a non-focusable scroll container still makes it the target of subsequent scroll keys.
@@ -1948,7 +1952,186 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
 // The default action of a key that scrolls, where nothing else takes the key.
 void EventHandler::scroll_for_key(EventHandler* handler, DOM::Node* document_node, u32 key_code, DOM::RustFFI::KeyScroll scroll)
 {
-    HTML::web_navigable_scrolling_scroll_for_key(handler->m_navigable->scrolling(), as<DOM::Document>(*document_node), handler->scroll_target_for_key_input().ptr(), key_code, to_underlying(scroll));
+    handler->scroll_for_key(as<DOM::Document>(*document_node), static_cast<UIEvents::KeyCode>(key_code), scroll);
+}
+
+void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key, DOM::RustFFI::KeyScroll scroll, Optional<CSSPixels> line_distance, double page_fraction)
+{
+    HTML::web_navigable_scrolling_scroll_for_key(m_navigable->scrolling(), document, scroll_target_for_key_input().ptr(), to_underlying(key), to_underlying(scroll),
+        line_distance.value_or(arrow_key_scroll_distance).to_double(), page_fraction);
+}
+
+// Whether the box would scroll along the direction's axis, either way.
+static bool scrolls_along(HTML::LocalNavigable& navigable, DOM::Document& document, Layout::Node& box, CSSPixelPoint direction)
+{
+    return HTML::web_navigable_scrolling_key_scrolls_box_along(navigable.scrolling(), document, Painting::committed_row_slot(box).index, &direction);
+}
+
+// NB: Many pages scroll a box of their own rather than the viewport, and the keys reach it only once it has been
+//     clicked. As Vimium does, when neither the keys' target nor any box around it scrolls along the way to go, the
+//     largest box in sight that does is scrolled instead, and is kept for the keys after it.
+GC::Ptr<DOM::Element> EventHandler::navigation_scroll_fallback(CSSPixelPoint direction)
+{
+    auto document = m_navigable->active_document();
+    if (!document)
+        return nullptr;
+
+    Vector<GC::Ref<DOM::Element>> candidates;
+    {
+        Layout::ForcedReadScope read { *document };
+        document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
+
+        Layout::Node* target = nullptr;
+        if (auto scroll_target = scroll_target_for_key_input())
+            target = scroll_target->layout_node(read);
+        if (!target)
+            target = document->layout_node(read);
+        for (Layout::Node* box = target; box; box = box->containing_block()) {
+            if (scrolls_along(*m_navigable, *document, *box, direction))
+                return nullptr;
+        }
+
+        if (auto fallback = m_navigation_scroll_fallback.ptr(); fallback && fallback->is_connected() && &fallback->document() == document.ptr()) {
+            if (auto* box = fallback->layout_node(read); box && scrolls_along(*m_navigable, *document, *box, direction))
+                return fallback;
+        }
+
+        document->for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
+            auto* element = as_if<DOM::Element>(node);
+            if (!element)
+                return TraversalDecision::Continue;
+            if (auto* box = element->layout_node(read); box && box->is_scroll_container() && scrolls_along(*m_navigable, *document, *box, direction))
+                candidates.append(*element);
+            return TraversalDecision::Continue;
+        });
+    }
+
+    CSSPixelRect viewport { {}, m_navigable->viewport_size() };
+    GC::Ptr<DOM::Element> largest;
+    double largest_area = 0;
+    for (auto const& candidate : candidates) {
+        auto visible_rect = candidate->get_bounding_client_rect().intersected(viewport);
+        auto area = visible_rect.width().to_double() * visible_rect.height().to_double();
+        if (area > largest_area) {
+            largest = candidate;
+            largest_area = area;
+        }
+    }
+    m_navigation_scroll_fallback = largest.ptr();
+    return largest;
+}
+
+EventResult EventHandler::perform_navigation_scroll(NavigationScroll scroll, UIEvents::KeyCode held_key, Optional<int> step_distance)
+{
+    auto active_document = m_navigable->active_document();
+    if (!active_document || !active_document->is_fully_active())
+        return EventResult::Dropped;
+    GC::Ref<DOM::Document> document = *active_document;
+
+    auto direction = [&]() -> CSSPixelPoint {
+        switch (scroll) {
+        case NavigationScroll::Up:
+        case NavigationScroll::HalfPageUp:
+        case NavigationScroll::PageUp:
+        case NavigationScroll::Top:
+            return { 0, -1 };
+        case NavigationScroll::Down:
+        case NavigationScroll::HalfPageDown:
+        case NavigationScroll::PageDown:
+        case NavigationScroll::Bottom:
+            return { 0, 1 };
+        case NavigationScroll::Left:
+        case NavigationScroll::LeftEdge:
+            return { -1, 0 };
+        case NavigationScroll::Right:
+        case NavigationScroll::RightEdge:
+            return { 1, 0 };
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    auto fallback = navigation_scroll_fallback(direction);
+    TemporaryChange scrolling_fallback { m_is_scrolling_navigation_fallback, fallback != nullptr };
+
+    // NB: Far enough to reach the edge of any box, as there is no key that scrolls to a horizontal edge.
+    static constexpr int distance_to_edge = 10'000'000;
+    auto step = step_distance.has_value() ? Optional<CSSPixels> { *step_distance } : Optional<CSSPixels> {};
+
+    using KeyScroll = DOM::RustFFI::KeyScroll;
+    switch (scroll) {
+    case NavigationScroll::Up:
+        scroll_for_key(document, held_key, KeyScroll::Up, step);
+        break;
+    case NavigationScroll::Down:
+        scroll_for_key(document, held_key, KeyScroll::Down, step);
+        break;
+    case NavigationScroll::Left:
+        scroll_for_key(document, held_key, KeyScroll::Left, step);
+        break;
+    case NavigationScroll::Right:
+        scroll_for_key(document, held_key, KeyScroll::Right, step);
+        break;
+    case NavigationScroll::HalfPageUp:
+        scroll_for_key(document, held_key, KeyScroll::PageUp, {}, 0.5);
+        break;
+    case NavigationScroll::HalfPageDown:
+        scroll_for_key(document, held_key, KeyScroll::PageDown, {}, 0.5);
+        break;
+    case NavigationScroll::PageUp:
+        scroll_for_key(document, held_key, KeyScroll::PageUp);
+        break;
+    case NavigationScroll::PageDown:
+        scroll_for_key(document, held_key, KeyScroll::PageDown);
+        break;
+    case NavigationScroll::Top:
+        scroll_for_key(document, held_key, KeyScroll::ToTheBeginning);
+        break;
+    case NavigationScroll::Bottom:
+        scroll_for_key(document, held_key, KeyScroll::ToTheEnd);
+        break;
+    case NavigationScroll::LeftEdge:
+        scroll_for_key(document, held_key, KeyScroll::Left, CSSPixels(distance_to_edge));
+        break;
+    case NavigationScroll::RightEdge:
+        scroll_for_key(document, held_key, KeyScroll::Right, CSSPixels(distance_to_edge));
+        break;
+    }
+    return EventResult::Handled;
+}
+
+static EventHandler::KeyInterceptor& key_interceptor()
+{
+    static NeverDestroyed<EventHandler::KeyInterceptor> interceptor;
+    return *interceptor;
+}
+
+void EventHandler::set_key_interceptor(KeyInterceptor interceptor)
+{
+    key_interceptor() = move(interceptor);
+}
+
+Optional<EventResult> EventHandler::run_key_interceptor(Page& page, KeyEvent const& event)
+{
+    auto& interceptor = key_interceptor();
+    if (!interceptor)
+        return {};
+    return interceptor(page, event);
+}
+
+static EventHandler::PointerInputObserver& pointer_input_observer()
+{
+    static NeverDestroyed<EventHandler::PointerInputObserver> observer;
+    return *observer;
+}
+
+void EventHandler::set_pointer_input_observer(PointerInputObserver observer)
+{
+    pointer_input_observer() = move(observer);
+}
+
+void EventHandler::run_pointer_input_observer(Page& page)
+{
+    if (auto& observer = pointer_input_observer())
+        observer(page);
 }
 
 EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key, UIEvents::KeyCode unmodified_key)

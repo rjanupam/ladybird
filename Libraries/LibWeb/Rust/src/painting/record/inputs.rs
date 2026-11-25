@@ -111,6 +111,7 @@ pub(crate) struct RecordingInputs {
     // These array elements are already plain values without pointers or optional-value tags.
     pub flex_overlays: Box<[FfiFlexOverlayInput]>,
     pub caret_debug_rect: Option<CssPixelRect>,
+    pub vim_hints: Option<VimHints>,
     pub caret: Option<CaretPaint>,
     pub focused_text_control: Option<FocusedTextControlSelection>,
     pub focused_area_outline: Option<FocusedAreaOutline>,
@@ -164,6 +165,21 @@ pub(crate) struct OverlayLabelFonts {
 pub(crate) struct InspectorHighlight {
     pub paintable: NodeSlotId,
     pub label: String,
+    pub fonts: OverlayLabelFonts,
+}
+
+/// A link hint of the vim keys, in the viewport.
+#[derive(Clone)]
+pub(crate) struct VimHint {
+    pub rect: CssPixelRect,
+    pub label: String,
+}
+
+/// The link hints of the vim keys. The first `typed_length` bytes of each label have been typed so far.
+#[derive(Clone)]
+pub(crate) struct VimHints {
+    pub hints: Box<[VimHint]>,
+    pub typed_length: usize,
     pub fonts: OverlayLabelFonts,
 }
 

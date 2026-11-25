@@ -15,6 +15,7 @@ ErrorOr<void> encode(Encoder& encoder, WebView::BrowsingBehavior const& browsing
 {
     TRY(encoder.encode(browsing_behavior.enable_autoscroll));
     TRY(encoder.encode(browsing_behavior.enable_primary_paste));
+    TRY(encoder.encode(browsing_behavior.enable_vim_keys));
 
     return {};
 }
@@ -24,8 +25,9 @@ ErrorOr<WebView::BrowsingBehavior> decode(Decoder& decoder)
 {
     auto enable_autoscroll = TRY(decoder.decode<bool>());
     auto enable_primary_paste = TRY(decoder.decode<bool>());
+    auto enable_vim_keys = TRY(decoder.decode<bool>());
 
-    return WebView::BrowsingBehavior { enable_autoscroll, enable_primary_paste };
+    return WebView::BrowsingBehavior { enable_autoscroll, enable_primary_paste, enable_vim_keys };
 }
 
 }

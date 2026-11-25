@@ -10,7 +10,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::time::MonotonicTime;
-use libcompositing_rust::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::scrolling::ScrollAnimationKind;
 use libcompositing_rust::scrolling::ScrollRequest;
 use libcompositing_rust::scrolling::USER_SCROLL_SETTLE_DELAY;
 use libipc_rust::wire::{Decoder, Encoder};
@@ -536,7 +537,8 @@ pub extern "C" fn web_navigable_scrolling_viewport_page_step(document: &NodeCell
 }
 
 /// The default action of a key that scrolls `document`, the active document, from `scroll_target`, which keeps the
-/// gesture of each box it scrolls in progress until it is released.
+/// gesture of each box it scrolls in progress until it is released. An arrow key scrolls by `line_distance`, and a page
+/// key by `page_fraction` of a page.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_scroll_for_key(
     scrolling: &Scrolling,
@@ -544,9 +546,28 @@ pub extern "C" fn web_navigable_scrolling_scroll_for_key(
     scroll_target: Option<&NodeCell>,
     key: u32,
     scroll: KeyScroll,
+    line_distance: f64,
+    page_fraction: f64,
 ) {
     let _call_in = scrolling.call_in(None);
-    scrolling.scroll_for_key(document, scroll_target, key, scroll);
+    let line_distance = CssPixels::nearest_value_for(line_distance);
+    scrolling.scroll_for_key(document, scroll_target, key, scroll, line_distance, page_fraction);
+}
+
+/// Whether a key would scroll the box in the row `slot` of `document` along the axis of `direction`, either way.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_key_scrolls_box_along(
+    scrolling: &Scrolling,
+    document: &NodeCell,
+    slot: u32,
+    direction: &FfiCssPixelPoint,
+) -> bool {
+    let _call_in = scrolling.call_in(None);
+    let scrolling_box = layout_box(document, slot);
+    let forward: CssPixelPoint = (*direction).into();
+    let backward = super::point(-forward.x, -forward.y);
+    scrolling.continued_scroll_step_moves(scrolling_box, forward, ScrollAnimationKind::Keyboard)
+        || scrolling.continued_scroll_step_moves(scrolling_box, backward, ScrollAnimationKind::Keyboard)
 }
 
 /// Scrolls by a wheel step from the box in the row `slot` that the compositor knows no scroller for.

@@ -14,6 +14,7 @@ namespace WebView {
 struct BrowsingBehavior {
     bool enable_autoscroll { true };
     bool enable_primary_paste { true };
+    bool enable_vim_keys { true };
 };
 
 }

@@ -77,6 +77,7 @@ static constexpr auto KEEP_SPARE_WEB_CONTENT_PROCESS_KEY = "keepSpareWebContentP
 static constexpr auto BROWSING_BEHAVIOR_KEY = "browsingBehavior"sv;
 static constexpr auto ENABLE_AUTOSCROLL_KEY = "enableAutoscroll"sv;
 static constexpr auto ENABLE_PRIMARY_PASTE_KEY = "enablePrimaryPaste"sv;
+static constexpr auto ENABLE_VIM_KEYS_KEY = "enableVimKeys"sv;
 
 static constexpr auto SEARCH_ENGINE_KEY = "searchEngine"sv;
 static constexpr auto SEARCH_ENGINE_CUSTOM_KEY = "custom"sv;
@@ -971,6 +972,7 @@ JsonValue Settings::serialize_json() const
     JsonObject browsing_behavior;
     browsing_behavior.set(ENABLE_AUTOSCROLL_KEY, m_browsing_behavior.enable_autoscroll);
     browsing_behavior.set(ENABLE_PRIMARY_PASTE_KEY, m_browsing_behavior.enable_primary_paste);
+    browsing_behavior.set(ENABLE_VIM_KEYS_KEY, m_browsing_behavior.enable_vim_keys);
     settings.set(BROWSING_BEHAVIOR_KEY, move(browsing_behavior));
 
     JsonArray custom_search_engines;
@@ -1550,6 +1552,8 @@ BrowsingBehavior Settings::parse_browsing_behavior(JsonValue const& settings)
         browsing_behavior.enable_autoscroll = *enable_autoscroll;
     if (auto enable_primary_paste = settings.as_object().get_bool(ENABLE_PRIMARY_PASTE_KEY); enable_primary_paste.has_value())
         browsing_behavior.enable_primary_paste = *enable_primary_paste;
+    if (auto enable_vim_keys = settings.as_object().get_bool(ENABLE_VIM_KEYS_KEY); enable_vim_keys.has_value())
+        browsing_behavior.enable_vim_keys = *enable_vim_keys;
 
     return browsing_behavior;
 }

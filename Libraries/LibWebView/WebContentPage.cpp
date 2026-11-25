@@ -3780,6 +3780,19 @@ static bool document_may_have_url(WebContentPage const& page, CanonicalNavigable
     });
 }
 
+void WebContentPage::did_request_vim_command(String command, String argument, u32 count)
+{
+    // NB: The vim keys ask for a command only while they handle a key press, so the page must be handling one that the
+    //     view delivered. Otherwise the request is the page's own, and the browser's commands are not the page's to run.
+    auto view_of_page = traversable().view();
+    if (!may_synthesize_input(*this) && !(view_of_page.has_value() && view_of_page->is_delivering_user_activation_to(*this))) {
+        dbgln("WebContentPage: Ignoring vim command '{}' requested without a key press", command);
+        return;
+    }
+    if (view().on_vim_command)
+        view().on_vim_command(command, argument, count);
+}
+
 void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)
 {
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a

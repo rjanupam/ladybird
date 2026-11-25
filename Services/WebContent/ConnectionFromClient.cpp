@@ -117,6 +117,7 @@
 #include <WebContent/PageClient.h>
 #include <WebContent/PageHost.h>
 #include <WebContent/TestConnection.h>
+#include <WebContent/VimMode.h>
 #include <WebContent/WebContentClientEndpoint.h>
 #include <WebContent/WebContentCompositorHost.h>
 #include <WebContent/WebDriverBiDi.h>
@@ -135,10 +136,25 @@ ConnectionFromClient::ConnectionFromClient(NonnullOwnPtr<IPC::Transport> transpo
 
     Web::StorageAPI::set_storage_area_mirror_client(this);
     Web::IndexedDB::set_indexed_db_client(this);
+
+    // NB: Tests type their own keys, which the vim keys would take.
+    if (!m_enable_test_mode) {
+        m_vim_mode = make<VimMode>(*this);
+        Web::EventHandler::set_key_interceptor([this](Web::Page& page, Web::KeyEvent const& event) {
+            return m_vim_mode->handle_key_event(page, event);
+        });
+        Web::EventHandler::set_pointer_input_observer([this](Web::Page& page) {
+            m_vim_mode->handle_pointer_input(page);
+        });
+    }
 }
 
 ConnectionFromClient::~ConnectionFromClient()
 {
+    if (m_vim_mode) {
+        Web::EventHandler::set_key_interceptor(nullptr);
+        Web::EventHandler::set_pointer_input_observer(nullptr);
+    }
     Web::StorageAPI::set_storage_area_mirror_client(nullptr);
     Web::IndexedDB::set_indexed_db_client(nullptr);
 }
@@ -3682,6 +3698,19 @@ void ConnectionFromClient::set_preferred_color_scheme(Web::PageId page_id, Web::
         page->set_preferred_color_scheme(color_scheme);
 }
 
+// NB: The vimrc is the process's, not a page's: the one config is parsed once and used by every page here.
+void ConnectionFromClient::set_vim_config(String config)
+{
+    if (m_vim_mode)
+        m_vim_mode->set_config(config);
+}
+
+void ConnectionFromClient::page_did_close(Web::PageId page_id)
+{
+    if (m_vim_mode)
+        m_vim_mode->page_did_close(page_id);
+}
+
 void ConnectionFromClient::set_preferred_contrast(Web::PageId page_id, Web::CSS::PreferredContrast contrast)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -3709,6 +3738,9 @@ void ConnectionFromClient::set_browsing_behavior(Web::PageId page_id, WebView::B
         page->page().set_enable_autoscroll(browsing_behavior.enable_autoscroll);
         page->page().set_enable_primary_paste(browsing_behavior.enable_primary_paste);
     }
+    // NB: The vim keys are the same for every page of the process, as the setting is.
+    if (m_vim_mode)
+        m_vim_mode->set_enabled_in_settings(browsing_behavior.enable_vim_keys);
 }
 
 void ConnectionFromClient::consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption consumption)

@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/ByteString.h>
+#include <AK/Error.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/String.h>
@@ -44,8 +46,46 @@ struct WEBCOMMON_API VimConfig {
     static VimConfig parse(StringView user_config);
     static StringView default_config();
 
+    // The user's vimrc. One that isn't there is an empty one.
+    static ByteString user_config_path();
+    static ErrorOr<String> read_user_config();
+
 private:
     void parse_into(StringView text);
 };
+
+// The commands the engine runs on the page itself. A vimrc maps keys to these, and to the browser's own commands.
+enum class VimEngineCommand : u8 {
+    ScrollDown,
+    ScrollUp,
+    ScrollLeft,
+    ScrollRight,
+    ScrollPageDown,
+    ScrollPageUp,
+    ScrollFullPageDown,
+    ScrollFullPageUp,
+    ScrollToTop,
+    ScrollToBottom,
+    ScrollToLeft,
+    ScrollToRight,
+    EnterInsertMode,
+    PassNextKey,
+    FocusInput,
+    LinkHints,
+    LinkHintsToOpenInNewTab,
+    LinkHintsToOpenInNewForegroundTab,
+    LinkHintsToCopyLinkUrl,
+    // NB: The Hub reads the vimrc for the pages, so the engine passes this on to it.
+    ReloadVimrc,
+};
+
+struct VimEngineCommandInfo {
+    VimEngineCommand command;
+    // The name a vimrc maps keys to, which is Vimium's.
+    StringView name;
+    StringView description;
+};
+
+WEBCOMMON_API VimEngineCommandInfo const* find_vim_engine_command(StringView name);
 
 }

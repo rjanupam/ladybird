@@ -153,6 +153,7 @@ public:
     QMenu* context_menu() const { return m_context_menu; }
 
     LocationEdit& location_edit() { return *m_location_edit; }
+    BrowserWindow* browser_window() const { return m_window; }
     WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
     Optional<Compositing::CompositorLayersDescription> const& compositor_layers() const { return m_compositor_layers; }
 
