@@ -47,6 +47,7 @@ class MenuZoomRow;
 
 class Tab;
 class TabBarButton;
+class TabCycler;
 class WebContentView;
 class BrowserWindow;
 class DevToolsBanner;
@@ -433,6 +434,7 @@ private:
     Array<QPointer<PageCard>, 2> m_page_cards;
     QPointer<WebContentView> m_page_cards_view;
     Vector<QPointer<Tab>> m_background_tabs_from_current_tab;
+    TabCycler* m_tab_cycler { nullptr };
     DevToolsBanner* m_devtools_banner { nullptr };
 
     QWidget* m_menu_bar_window_controls { nullptr };

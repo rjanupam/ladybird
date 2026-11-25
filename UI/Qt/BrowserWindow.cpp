@@ -43,6 +43,7 @@
 #    include <UI/Qt/MacWindow.h>
 #endif
 #include <UI/Qt/TabBar.h>
+#include <UI/Qt/TabCycler.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WheelInput.h>
@@ -610,6 +611,9 @@ QList<QKeySequence> BrowserWindow::window_shortcuts()
 {
     QList<QKeySequence> shortcuts;
     for_each_tab_shortcut([&](auto const& key, auto) { shortcuts.append(key); });
+    // NB: The window's TabCycler takes these.
+    shortcuts.append(QKeySequence(Qt::CTRL | Qt::Key_Tab));
+    shortcuts.append(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab));
 #if defined(AK_OS_MACOS)
     shortcuts.append(minimize_shortcut);
 #endif
@@ -620,6 +624,9 @@ void BrowserWindow::initialize_application_actions()
 {
     // The window needs its own shortcuts when the system menu bar is hidden.
     Application::the().add_global_application_actions(*this);
+
+    // NB: Ctrl+Tab and Ctrl+Shift+Tab go through the tabs in the order they were used, when the settings say so.
+    m_tab_cycler = new TabCycler(*this);
 
     for_each_tab_shortcut([this](auto const& key, Optional<int> index) {
         new QShortcut(key, this, [this, index] {
@@ -1010,6 +1017,8 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional
     m_tabs_container->add_tab(tab, "New Tab");
     if (activate_tab == Web::HTML::ActivateTab::Yes)
         m_tabs_container->set_current_tab(tab);
+    else if (m_tab_cycler && m_current_tab != tab)
+        m_tab_cycler->tab_opened_in_background(*tab);
 
     initialize_tab(tab);
     return *tab;
@@ -1138,10 +1147,14 @@ Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate
     // A new tab is unpinned, so it never lands inside the pinned group.
     m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, false), tab, "New Tab");
 
-    if (activate_tab == Web::HTML::ActivateTab::Yes)
+    if (activate_tab == Web::HTML::ActivateTab::Yes) {
         m_tabs_container->set_current_tab(tab);
-    else if (location.kind() == TabLocation::Kind::AfterCurrentTab)
-        m_background_tabs_from_current_tab.append(tab);
+    } else {
+        if (location.kind() == TabLocation::Kind::AfterCurrentTab)
+            m_background_tabs_from_current_tab.append(tab);
+        if (m_tab_cycler && m_current_tab != tab && !reopened.has_value())
+            m_tab_cycler->tab_opened_in_background(*tab);
+    }
 
     initialize_tab(tab, AK::move(reopened));
 
@@ -1381,6 +1394,9 @@ void BrowserWindow::set_current_tab(Tab* tab)
     m_background_tabs_from_current_tab.clear();
     m_tabs_container->show_page_of(tab);
     update_extension_side_panel_header();
+
+    if (m_current_tab && m_tab_cycler)
+        m_tab_cycler->tab_activated(*m_current_tab);
 
     if (m_current_tab) {
         m_current_tab->clear_attention();

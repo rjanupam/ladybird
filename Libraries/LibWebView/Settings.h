@@ -131,6 +131,8 @@ struct TabSettings {
     TabProcesses tab_processes { TabProcesses::PerOrigin };
     // A WebContent process is launched ahead of time, so the next new tab opens faster. The waiting process uses memory.
     bool keep_spare_web_content_process { false };
+    // Whether Ctrl+Tab goes to the tab used before the current one, rather than to the next tab of the tab strip.
+    bool cycle_tabs_in_recently_used_order { true };
 };
 
 struct SearchEngineSettings {

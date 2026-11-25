@@ -246,9 +246,9 @@ void Application::for_each_application_shortcut(Function<void(QAction*, QList<QK
 #endif
     visit(m_close_current_tab_action, close_tab_shortcuts);
     visit(m_close_current_window_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W) });
+    // NB: Ctrl+Tab and Ctrl+Shift+Tab belong to the window's TabCycler.
     visit(m_open_next_tab_action, {
                                       QKeySequence(Qt::CTRL | Qt::Key_PageDown),
-                                      QKeySequence(Qt::CTRL | Qt::Key_Tab),
 #if defined(AK_OS_MACOS)
                                       QKeySequence(Qt::META | Qt::Key_Tab),
                                       QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight),
@@ -257,7 +257,6 @@ void Application::for_each_application_shortcut(Function<void(QAction*, QList<QK
                                   });
     visit(m_open_previous_tab_action, {
                                           QKeySequence(Qt::CTRL | Qt::Key_PageUp),
-                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
 #if defined(AK_OS_MACOS)
                                           QKeySequence(Qt::META | Qt::SHIFT | Qt::Key_Tab),
                                           QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),
