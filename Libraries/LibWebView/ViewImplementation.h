@@ -471,6 +471,8 @@ public:
     void set_force_dark_enabled(bool);
 
     void set_preferred_color_scheme(Web::CSS::PreferredColorScheme);
+    // The vimrc, which sets the vim keys. Reloading it reads it again and sends it to the pages of every view.
+    static void reload_vim_config();
     // Sends the interface theme to the pages showing the browser's own pages, which follow it.
     void update_interface_color_scheme();
     void set_preferred_contrast(Web::CSS::PreferredContrast);
@@ -860,6 +862,8 @@ public:
     Function<void(Compositing::PictureInPictureControl)> on_picture_in_picture_control_activated;
     Function<void(Web::DragEvent const&)> on_finish_handling_drag_event;
     Function<void(String const&)> on_test_finish;
+    // Vim keys: a command for the browser.
+    Function<void(String const& command, String const& argument, u32 count)> on_vim_command;
     Function<void(double milliseconds)> on_set_test_timeout;
     Function<void(JsonValue)> on_reference_test_metadata;
     Function<void(size_t current_match_index, Optional<size_t> const& total_match_count)> on_find_in_page;

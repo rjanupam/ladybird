@@ -20,6 +20,7 @@
 #include <LibWeb/Painting/GridInspectorOverlay.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintableTypes.h>
+#include <LibWeb/Painting/VimHintOverlay.h>
 
 namespace Web::Compositor {
 
@@ -57,6 +58,7 @@ struct InspectorOverlayInputs {
     Vector<FlexHighlight> flex_highlights;
     Optional<CSSPixelRect> caret_debug_rect;
     Optional<DragImageOverlay> drag_image;
+    VimHintOverlay const* vim_hints { nullptr };
 };
 
 struct ElementRaster {

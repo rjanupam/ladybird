@@ -69,6 +69,7 @@
 #include <LibWeb/Painting/GridInspectorOverlay.h>
 #include <LibWeb/Painting/HitTestResult.h>
 #include <LibWeb/Painting/ScrollSnap.h>
+#include <LibWeb/Painting/VimHintOverlay.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
@@ -1650,6 +1651,7 @@ public:
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
     Optional<Painting::DragImageOverlay> const& drag_image_overlay() const { return m_drag_image_overlay; }
     void set_drag_image_overlay(Optional<Painting::DragImageOverlay>);
+    void set_vim_hint_overlay(Optional<Painting::VimHintOverlay>);
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
@@ -2384,6 +2386,7 @@ private:
     [[nodiscard]] bool hit_test_items_on_screen_are_as_adopted() const;
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
     Optional<Painting::DragImageOverlay> m_drag_image_overlay;
+    Optional<Painting::VimHintOverlay> m_vim_hint_overlay;
 
     mutable StyleUpdateStatistics m_style_update_statistics;
 

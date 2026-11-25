@@ -19,7 +19,7 @@ use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::{FfiFlexOverlayInput, FfiGridOverlayInput};
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
-use crate::painting::record::inputs::{DragImageOverlay, InspectorHighlight, OverlayLabelFonts};
+use crate::painting::record::inputs::{DragImageOverlay, InspectorHighlight, OverlayLabelFonts, VimHints};
 use libgfx_rust::{
     Color, CompositingAndBlendingOperator, FloatPoint, GlyphRunOrientation, IntPoint, IntRect, LineStyle, MaskKind,
     ScalingMode,
@@ -52,6 +52,59 @@ pub(crate) fn record_inspector_overlays<O: Observer>(recorder: &mut PaintRecorde
     }
     if let Some(drag_image) = &inputs.drag_image {
         paint_drag_image(recorder, drag_image);
+    }
+    if let Some(hints) = &inputs.vim_hints {
+        paint_vim_hints(recorder, hints);
+    }
+}
+
+// Each hint is a label at the top left of its element, kept inside the viewport, with the letters typed so far dimmed.
+fn paint_vim_hints<O: Observer>(recorder: &mut PaintRecorder<'_, O>, hints: &VimHints) {
+    let background_color = Color::from_rgb(0xff, 0xf7, 0x85);
+    let border_color = Color::from_rgb(0xc3, 0x8a, 0x22);
+    let typed_color = Color::from_rgb(0xd4, 0xac, 0x3a);
+    let text_color = Color::from_rgb(0x30, 0x20, 0x00);
+
+    let scale = recorder.inputs.device_pixels_per_css_pixel;
+    let viewport_size = recorder.inputs.uncaptured.device_viewport_size;
+    let horizontal_padding = (3.0 * scale).round() as i32;
+    let vertical_padding = scale.round() as i32;
+    for hint in hints.hints.iter() {
+        let typed_length = if hint.label.is_char_boundary(hints.typed_length) {
+            hints.typed_length
+        } else {
+            0
+        };
+        let (typed, rest) = hint.label.split_at(typed_length);
+        let typed: Vec<u16> = typed.encode_utf16().collect();
+        let rest: Vec<u16> = rest.encode_utf16().collect();
+        let typed_label = (!typed.is_empty()).then(|| shape_overlay_label(recorder, &typed, &hints.fonts));
+        let rest_label = shape_overlay_label(recorder, &rest, &hints.fonts);
+        let typed_width = typed_label.as_ref().map_or(0.0, |label| label.device_glyph_width);
+
+        let width = (typed_width + rest_label.device_glyph_width).ceil() as i32 + 2 * horizontal_padding;
+        let height = (rest_label.device_ascent + rest_label.device_descent).ceil() as i32 + 2 * vertical_padding;
+        let anchor = recorder.converter.enclosing_device_rect(hint.rect);
+        let x = anchor.x.min(viewport_size.width - width).max(0);
+        let y = anchor.y.min(viewport_size.height - height).max(0);
+        let rect = IntRect::new(x, y, width, height);
+        recorder.recorder.fill_rect(rect, background_color, ForceDarkRole::None);
+        recorder
+            .recorder
+            .draw_rect(rect, border_color, false, ForceDarkRole::None);
+
+        let baseline_start = FloatPoint {
+            x: (x + horizontal_padding) as f32,
+            y: (y + vertical_padding) as f32 + rest_label.device_ascent,
+        };
+        if let Some(typed_label) = &typed_label {
+            draw_label_at(recorder, typed_label, baseline_start, rect, typed_color);
+        }
+        let rest_start = FloatPoint {
+            x: baseline_start.x + typed_width,
+            y: baseline_start.y,
+        };
+        draw_label_at(recorder, &rest_label, rest_start, rect, text_color);
     }
 }
 
@@ -553,6 +606,16 @@ fn draw_label<O: Observer>(recorder: &mut PaintRecorder<'_, O>, label: &OverlayL
             + label.device_ascent
             + (rect.height as f32 - (label.device_ascent + label.device_descent)) / 2.0,
     };
+    draw_label_at(recorder, label, baseline_start, rect, color);
+}
+
+fn draw_label_at<O: Observer>(
+    recorder: &mut PaintRecorder<'_, O>,
+    label: &OverlayLabel,
+    baseline_start: FloatPoint,
+    rect: IntRect,
+    color: Color,
+) {
     let glyph_bounding_rect = IntRect::new(
         (label.blob_bounds[0] + baseline_start.x).round_ties_even() as i32,
         (label.blob_bounds[1] + baseline_start.y).round_ties_even() as i32,

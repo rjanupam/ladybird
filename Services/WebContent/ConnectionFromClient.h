@@ -52,6 +52,8 @@
 
 namespace WebContent {
 
+class VimMode;
+
 class ConnectionFromClient final
     : public IPC::ConnectionFromClient<WebContentClientEndpoint, WebContentServerEndpoint>
     , public Web::StorageAPI::StorageAreaMirrorClient
@@ -91,6 +93,9 @@ public:
 
     Queue<Web::QueuedInputEvent>& input_event_queue() { return m_input_event_queue; }
     void update_input_method_state(Web::PageId page_id);
+
+    // The page's tab closed: the vim keys forget the page and the keys it was typing.
+    void page_did_close(Web::PageId);
 
     void pump_and_dispatch_gamepad_events();
 
@@ -276,6 +281,7 @@ private:
     virtual void set_force_dark_for_local_roots(Web::PageId page_id, bool enabled) override;
     virtual void set_autoplay_settings(Web::PageId page_id, Web::HTML::AutoplayPolicy policy, OrderedHashMap<String, Web::HTML::AutoplayPolicy> site_policies) override;
     virtual void set_preferred_color_scheme(Web::PageId page_id, Web::CSS::PreferredColorScheme) override;
+    virtual void set_vim_config(String config) override;
     virtual void set_preferred_contrast(Web::PageId page_id, Web::CSS::PreferredContrast) override;
     virtual void set_preferred_motion(Web::PageId page_id, Web::CSS::PreferredMotion) override;
     virtual void set_preferred_languages(Web::PageId page_id, Vector<String>) override;
@@ -461,6 +467,7 @@ private:
 
     Queue<Web::QueuedInputEvent> m_input_event_queue;
     bool m_enable_test_mode { false };
+    OwnPtr<VimMode> m_vim_mode;
 };
 
 }

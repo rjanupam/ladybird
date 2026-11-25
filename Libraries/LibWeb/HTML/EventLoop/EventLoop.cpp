@@ -628,6 +628,8 @@ void EventLoop::process_input_events() const
             Optional<RemoteInputEventTarget> remote_target;
             auto result = event.event.visit(
                 [&](Web::KeyEvent const& key_event) {
+                    if (auto intercepted_result = Web::EventHandler::run_key_interceptor(page, key_event); intercepted_result.has_value())
+                        return *intercepted_result;
                     switch (key_event.type) {
                     case Web::KeyEvent::Type::KeyDown:
                         return page.handle_keydown(key_event.key, key_event.modifiers, key_event.code_point, key_event.repeat, key_event.should_insert_text, key_event.async_scroll_performed_default_action, key_event.editing_commands, key_event.native_editing_binding_resolved, key_event.user_input_scroll_count_with_nothing_to_scroll, key_event.physical_key, key_event.unmodified_key);
@@ -637,6 +639,8 @@ void EventLoop::process_input_events() const
                     VERIFY_NOT_REACHED();
                 },
                 [&](Web::MouseEvent const& mouse_event) {
+                    if (mouse_event.type == Web::MouseEvent::Type::MouseDown || mouse_event.type == Web::MouseEvent::Type::MouseWheel)
+                        Web::EventHandler::run_pointer_input_observer(page);
                     if (auto* pointer = mouse_event.pointer_data.ptr(); pointer && pointer->pointer_type != PointerType::Mouse)
                         return root->event_handler().handle_pointer_event(mouse_event, page.device_to_css_point(mouse_event.position), page.device_to_css_point(mouse_event.screen_position), &remote_target);
                     // NB: The event of a lock that ended before the UI heard of it is not where the pointer is. The

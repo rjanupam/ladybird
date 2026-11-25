@@ -102,6 +102,7 @@ set(SOURCES
     WebView/Attribute.cpp
     WebView/BrowsingBehavior.cpp
     WebView/VimConfig.cpp
+    WebView/VimHints.cpp
     WebView/ConsoleOutput.cpp
     WebAuthentication/AuthenticatorMessages.cpp
     WebView/ConsoleOutputBuffer.cpp

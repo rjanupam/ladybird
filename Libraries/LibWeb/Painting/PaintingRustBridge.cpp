@@ -426,6 +426,9 @@ struct RecordingInputsStorage {
     Vector<Layout::RustFFI::FfiFlexOverlayInput> flex_overlays;
     ByteString inspector_highlight_label_text;
     OverlayLabelFonts inspector_label_fonts;
+    Vector<Layout::RustFFI::FfiVimHint> vim_hints;
+    ByteString vim_hint_labels;
+    OverlayLabelFonts vim_hint_fonts;
 };
 
 static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::BegunRead const& read, DOM::Document& document, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs)
@@ -499,6 +502,23 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             .fonts = inspector_label_fonts.ffi(),
             .text = inspector_highlight_label_text.bytes().data(),
             .text_byte_count = inspector_highlight_label_text.length(),
+        };
+    }
+    if (overlay_inputs.vim_hints && !overlay_inputs.vim_hints->hints.is_empty()) {
+        StringBuilder labels;
+        for (auto const& hint : overlay_inputs.vim_hints->hints) {
+            storage.vim_hints.append({ .rect = hint.rect, .label_offset = labels.length(), .label_byte_count = hint.label.bytes().size() });
+            labels.append(hint.label);
+        }
+        storage.vim_hint_labels = labels.to_byte_string();
+        storage.vim_hint_fonts = overlay_label_fonts(11.0f, device_pixels_per_css_pixel);
+        inputs.vim_hints = {
+            .fonts = storage.vim_hint_fonts.ffi(),
+            .hints = storage.vim_hints.data(),
+            .hint_count = storage.vim_hints.size(),
+            .labels = reinterpret_cast<u8 const*>(storage.vim_hint_labels.characters()),
+            .labels_byte_count = storage.vim_hint_labels.length(),
+            .typed_length = overlay_inputs.vim_hints->typed_length,
         };
     }
     inputs.device_viewport_rect = device_viewport_rect;

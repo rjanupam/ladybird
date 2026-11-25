@@ -5,9 +5,13 @@
  */
 
 #include <AK/CharacterTypes.h>
+#include <AK/LexicalPath.h>
 #include <AK/StringBuilder.h>
 #include <AK/Utf8View.h>
+#include <LibCore/File.h>
+#include <LibCore/StandardPaths.h>
 #include <LibWebCommon/WebView/VimConfig.h>
+#include <errno.h>
 
 namespace WebView {
 
@@ -75,6 +79,58 @@ VimConfig VimConfig::parse(StringView user_config)
     return config;
 }
 
+ByteString VimConfig::user_config_path()
+{
+    return LexicalPath::join(Core::StandardPaths::config_directory(), "Ladybird"sv, "vimrc"sv).string();
+}
+
+ErrorOr<String> VimConfig::read_user_config()
+{
+    auto file = Core::File::open(user_config_path(), Core::File::OpenMode::Read);
+    if (file.is_error()) {
+        if (file.error().is_errno() && file.error().code() == ENOENT)
+            return String {};
+        return file.release_error();
+    }
+    auto contents = TRY(file.value()->read_until_eof());
+    auto text = String::from_utf8(contents);
+    if (text.is_error())
+        return Error::from_string_literal("The vimrc is not UTF-8");
+    return text.release_value();
+}
+
+static constexpr VimEngineCommandInfo s_engine_commands[] = {
+    { VimEngineCommand::ScrollDown, "scrollDown"sv, "Scroll down"sv },
+    { VimEngineCommand::ScrollUp, "scrollUp"sv, "Scroll up"sv },
+    { VimEngineCommand::ScrollLeft, "scrollLeft"sv, "Scroll left"sv },
+    { VimEngineCommand::ScrollRight, "scrollRight"sv, "Scroll right"sv },
+    { VimEngineCommand::ScrollPageDown, "scrollPageDown"sv, "Scroll half a page down"sv },
+    { VimEngineCommand::ScrollPageUp, "scrollPageUp"sv, "Scroll half a page up"sv },
+    { VimEngineCommand::ScrollFullPageDown, "scrollFullPageDown"sv, "Scroll a page down"sv },
+    { VimEngineCommand::ScrollFullPageUp, "scrollFullPageUp"sv, "Scroll a page up"sv },
+    { VimEngineCommand::ScrollToTop, "scrollToTop"sv, "Scroll to the top"sv },
+    { VimEngineCommand::ScrollToBottom, "scrollToBottom"sv, "Scroll to the bottom"sv },
+    { VimEngineCommand::ScrollToLeft, "scrollToLeft"sv, "Scroll to the left edge"sv },
+    { VimEngineCommand::ScrollToRight, "scrollToRight"sv, "Scroll to the right edge"sv },
+    { VimEngineCommand::EnterInsertMode, "enterInsertMode"sv, "Insert mode: keys go to the page until Escape"sv },
+    { VimEngineCommand::PassNextKey, "passNextKey"sv, "Pass the next key to the page"sv },
+    { VimEngineCommand::FocusInput, "focusInput"sv, "Focus a text field"sv },
+    { VimEngineCommand::LinkHints, "LinkHints.activateMode"sv, "Follow a link"sv },
+    { VimEngineCommand::LinkHintsToOpenInNewTab, "LinkHints.activateModeToOpenInNewTab"sv, "Open a link in a background tab"sv },
+    { VimEngineCommand::LinkHintsToOpenInNewForegroundTab, "LinkHints.activateModeToOpenInNewForegroundTab"sv, "Open a link in a new tab"sv },
+    { VimEngineCommand::LinkHintsToCopyLinkUrl, "LinkHints.activateModeToCopyLinkUrl"sv, "Copy a link's address"sv },
+    { VimEngineCommand::ReloadVimrc, "reloadVimrc"sv, "Read the vimrc again"sv },
+};
+
+VimEngineCommandInfo const* find_vim_engine_command(StringView name)
+{
+    for (auto const& command : s_engine_commands) {
+        if (command.name == name)
+            return &command;
+    }
+    return nullptr;
+}
+
 void VimConfig::parse_into(StringView text)
 {
     for (auto raw_line : text.split_view('\n')) {
@@ -109,12 +165,12 @@ void VimConfig::parse_into(StringView text)
                 if (value.length() >= 2)
                     hint_characters = MUST(String::from_utf8(value)).to_ascii_lowercase();
             } else {
-                dbgln("vimrc: unknown option '{}'", option);
+                warnln("vimrc: unknown option '{}'", option);
             }
         } else if (directive == "exclude"sv && parts.size() >= 2) {
             excluded_url_patterns.append(MUST(String::from_utf8(parts[1])));
         } else {
-            dbgln("vimrc: can't read the line '{}'", line);
+            warnln("vimrc: can't read the line '{}'", line);
         }
     }
 }

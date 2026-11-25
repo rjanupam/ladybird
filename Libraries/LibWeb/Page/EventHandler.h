@@ -148,6 +148,34 @@ public:
     EventResult handle_keyup(UIEvents::KeyCode, unsigned modifiers, u32 code_point, bool repeat, UIEvents::KeyCode physical_key = UIEvents::KeyCode::Key_Invalid, UIEvents::KeyCode unmodified_key = UIEvents::KeyCode::Key_Invalid);
     void cancel_keyboard_activation();
 
+    // Keyboard navigation of the browser's own, such as vim keys: it scrolls as the matching key would, but without
+    // the page seeing a key. The scroll is held until the key that started it is released.
+    enum class NavigationScroll : u8 {
+        Up,
+        Down,
+        Left,
+        Right,
+        HalfPageUp,
+        HalfPageDown,
+        PageUp,
+        PageDown,
+        Top,
+        Bottom,
+        LeftEdge,
+        RightEdge,
+    };
+    EventResult perform_navigation_scroll(NavigationScroll, UIEvents::KeyCode held_key, Optional<int> step_distance = {});
+
+    // The embedder sees each key event before the page does. When the interceptor returns a result, the event is
+    // finished with it, and the page never sees the key.
+    using KeyInterceptor = Function<Optional<EventResult>(Page&, KeyEvent const&)>;
+    static void set_key_interceptor(KeyInterceptor);
+    static Optional<EventResult> run_key_interceptor(Page&, KeyEvent const&);
+    // The embedder hears of each mouse press and wheel turn before the page does.
+    using PointerInputObserver = Function<void(Page&)>;
+    static void set_pointer_input_observer(PointerInputObserver);
+    static void run_pointer_input_observer(Page&);
+
     // The handling of keys runs in Rust, see Rust/src/html/key_input.rs. These are the callbacks through which it
     // reaches the event handler of a navigable, the events and the input events targets that C++ keeps.
     static void key_input_state(EventHandler*, DOM::RustFFI::KeyInputState*);
@@ -224,11 +252,13 @@ private:
     bool should_ignore_device_input_event() const;
     void record_input_routing(InputRoutingDecision, Optional<AsyncScrollNodeStableID> scroller = {}, GC::Ptr<DOM::Node const> target = {}, InputTraceStage = InputTraceStage::WebContent);
     GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
+    GC::Ptr<DOM::Element> navigation_scroll_fallback(CSSPixelPoint direction);
     CSSPixels page_scroll_distance_for_key_input(Layout::Node const* scrolling_box) const;
 
     void fill_key_input_state(DOM::RustFFI::KeyInputState&) const;
     EventResult insert_text(DOM::RustFFI::InputType, Utf16String const& text, Utf16String const* html);
-    void scroll_for_key(DOM::Document&, UIEvents::KeyCode, DOM::RustFFI::KeyScroll);
+    // NB: A navigation scroll can take a line's distance of its own, and scroll by part of a page.
+    void scroll_for_key(DOM::Document&, UIEvents::KeyCode held_key, DOM::RustFFI::KeyScroll, Optional<CSSPixels> line_distance = {}, double page_fraction = 1.0);
 
     EventResult insert_pasted_content(Utf16View plain_text, Optional<Utf16String> const& html);
 
@@ -403,6 +433,9 @@ private:
     GC::Ptr<DOM::Node> m_legacy_mouse_boundary_ancestor_in_dispatch;
 
     GC::Weak<DOM::Node> m_last_mousedown_target;
+    // The box that navigation scrolls go to when nothing the keys would scroll scrolls, and whether one is going there.
+    GC::Weak<DOM::Element> m_navigation_scroll_fallback;
+    bool m_is_scrolling_navigation_fallback { false };
     GC::Weak<DOM::Node> m_mousedown_target;
     bool m_mousedown_was_locked { false };
     GC::Weak<HTML::LocalNavigable> m_nested_navigable_under_pointer;

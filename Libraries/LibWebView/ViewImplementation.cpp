@@ -30,6 +30,7 @@
 #include <LibWebCommon/WebDriver/Input.h>
 #include <LibWebCommon/WebDriver/Screenshot.h>
 #include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebCommon/WebView/VimConfig.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
@@ -2332,8 +2333,36 @@ static void send_force_dark(WebContentPage const& page)
     page.async_set_force_dark_settings(settings.content_settings().enable_force_dark, settings.force_dark_per_host(page.client().is_private()));
 }
 
+static String const& vim_config(bool read_again = false)
+{
+    static Optional<String> config;
+    if (!config.has_value() || read_again) {
+        auto text = VimConfig::read_user_config();
+        if (text.is_error())
+            warnln("Could not read the vimrc at {}: {}", VimConfig::user_config_path(), text.error());
+        config = text.is_error() ? String {} : text.release_value();
+    }
+    return *config;
+}
+
+void ViewImplementation::reload_vim_config()
+{
+    auto const& config = vim_config(true);
+    for_each_view([&](ViewImplementation& view) {
+        if (!view.has_traversable())
+            return IterationDecision::Continue;
+        view.traversable().for_each_hosting_page([&](WebContentPage& page) {
+            // NB: The vimrc is process-wide, so it goes to the page's process, not to the page.
+            page.client().async_set_vim_config(config);
+        });
+        return IterationDecision::Continue;
+    });
+}
+
 void ViewImplementation::send_preferences_to_page(WebContentPage& page)
 {
+    // NB: The vimrc is process-wide, so it goes to the page's process, not to the page.
+    page.client().async_set_vim_config(vim_config());
     send_system_theme_to_page(page);
     page.async_set_preferred_color_scheme(preferred_color_scheme_for_page(page));
     page.async_set_preferred_contrast(contrast_for_pages(m_preferred_contrast));

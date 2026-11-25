@@ -113,6 +113,7 @@ pub(crate) struct RecordingInputs {
     pub flex_overlays: Box<[FfiFlexOverlayInput]>,
     pub caret_debug_rect: Option<CssPixelRect>,
     pub drag_image: Option<DragImageOverlay>,
+    pub vim_hints: Option<VimHints>,
     pub caret: Option<CaretPaint>,
     pub focused_text_control: Option<FocusedTextControlSelection>,
     pub focused_area_outline: Option<FocusedAreaOutline>,
@@ -173,6 +174,21 @@ pub(crate) struct InspectorHighlight {
 pub(crate) struct DragImageOverlay {
     pub frame: ImageFrameHandle,
     pub rect: CssPixelRect,
+}
+
+/// A link hint of the vim keys, in the viewport.
+#[derive(Clone)]
+pub(crate) struct VimHint {
+    pub rect: CssPixelRect,
+    pub label: String,
+}
+
+/// The link hints of the vim keys. The first `typed_length` bytes of each label have been typed so far.
+#[derive(Clone)]
+pub(crate) struct VimHints {
+    pub hints: Box<[VimHint]>,
+    pub typed_length: usize,
+    pub fonts: OverlayLabelFonts,
 }
 
 #[derive(Clone)]

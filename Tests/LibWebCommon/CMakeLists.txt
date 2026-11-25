@@ -17,6 +17,7 @@ set(TEST_SOURCES
     TestStorageEndpoint.cpp
     TestStorageKey.cpp
     TestStrings.cpp
+    TestVimHints.cpp
     TestWebDriverInputResponse.cpp
 )
 

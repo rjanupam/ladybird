@@ -1157,6 +1157,12 @@ void HubConnection::view_link_hover(u64 view_id, URL::URL url)
         view->on_link_hover(move(url));
 }
 
+void HubConnection::view_vim_command(u64 view_id, String command, String argument, u32 count)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_vim_command)
+        view->on_vim_command(command, argument, count);
+}
+
 void HubConnection::view_link_unhover(u64 view_id)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_link_unhover)

@@ -415,6 +415,7 @@ public:
     Function<void()> on_discard;
     decltype(Hub::View::on_link_hover) on_link_hover;
     decltype(Hub::View::on_link_unhover) on_link_unhover;
+    decltype(Hub::View::on_vim_command) on_vim_command;
     decltype(Hub::View::on_title_change) on_title_change;
     decltype(Hub::View::on_url_change) on_url_change;
     decltype(Hub::View::on_loading_state_change) on_loading_state_change;
