@@ -128,6 +128,8 @@ struct TabSettings {
     // means that tabs are kept however long they are hidden.
     u32 discard_hidden_tabs_after_minutes { 120 };
     TabProcesses tab_processes { TabProcesses::PerOrigin };
+    // Whether Ctrl+Tab goes to the tab used before the current one, rather than to the next tab of the tab strip.
+    bool cycle_tabs_in_recently_used_order { true };
 };
 
 struct SearchEngineSettings {

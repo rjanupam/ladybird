@@ -293,9 +293,9 @@ void Application::create_application_actions(PageOptions const& options)
         if (auto* window = active_window_if_any())
             window->open_next_tab();
     });
+    // NB: Ctrl+Tab and Ctrl+Shift+Tab belong to the window's TabCycler.
     m_open_next_tab_action->setShortcuts({
         QKeySequence(Qt::CTRL | Qt::Key_PageDown),
-        QKeySequence(Qt::CTRL | Qt::Key_Tab),
 #if defined(AK_OS_MACOS)
         QKeySequence(Qt::META | Qt::Key_Tab),
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight),
@@ -307,9 +307,9 @@ void Application::create_application_actions(PageOptions const& options)
         if (auto* window = active_window_if_any())
             window->open_previous_tab();
     });
+    // NB: Ctrl+Tab and Ctrl+Shift+Tab belong to the window's TabCycler.
     m_open_previous_tab_action->setShortcuts({
         QKeySequence(Qt::CTRL | Qt::Key_PageUp),
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
 #if defined(AK_OS_MACOS)
         QKeySequence(Qt::META | Qt::SHIFT | Qt::Key_Tab),
         QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),

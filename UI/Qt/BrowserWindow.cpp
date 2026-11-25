@@ -40,6 +40,7 @@
 #    include <UI/Qt/MacWindow.h>
 #endif
 #include <UI/Qt/TabBar.h>
+#include <UI/Qt/TabCycler.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WheelInput.h>
@@ -576,6 +577,8 @@ void BrowserWindow::initialize_application_actions()
 
     // Add all actions to the window itself. This allows shortcuts to activate when the system menu bar is not visible.
     application.add_global_application_actions(*this);
+    // NB: Ctrl+Tab and Ctrl+Shift+Tab go through the tabs in the order they were used, when the settings say so.
+    m_tab_cycler = new TabCycler(*this);
 
     // On Linux, Alt+number is the conventional shortcut for selecting a tab.
     Vector<Qt::KeyboardModifier, 2> tab_selection_modifiers { Qt::ControlModifier };
@@ -1313,6 +1316,9 @@ void BrowserWindow::set_current_tab(Tab* tab)
 
     m_current_tab = tab;
     m_background_tabs_from_current_tab.clear();
+
+    if (m_current_tab && m_tab_cycler)
+        m_tab_cycler->tab_activated(*m_current_tab);
 
     if (m_current_tab) {
         m_current_tab->clear_attention();
