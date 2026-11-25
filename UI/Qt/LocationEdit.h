@@ -101,6 +101,7 @@ signals:
 private:
     virtual void changeEvent(QEvent* event) override;
     virtual bool event(QEvent* event) override;
+    virtual bool focusNextPrevChild(bool next) override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
     virtual void contextMenuEvent(QContextMenuEvent* event) override;
     virtual void focusInEvent(QFocusEvent* event) override;

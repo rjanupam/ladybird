@@ -762,6 +762,14 @@ void LocationEdit::changeEvent(QEvent* event)
     }
 }
 
+// NB: While the suggestions are open, Tab and Shift+Tab step through them as Down and Up do.
+bool LocationEdit::focusNextPrevChild(bool next)
+{
+    if (m_omnibox.is_popup_visible() && (next ? m_omnibox.select_next_suggestion() : m_omnibox.select_previous_suggestion()))
+        return true;
+    return QLineEdit::focusNextPrevChild(next);
+}
+
 bool LocationEdit::event(QEvent* event)
 {
     if (event->type() == QEvent::Enter)
