@@ -84,6 +84,7 @@ set(SOURCES
     WebExtensions/MatchPatternSet.cpp
     WebView/AccessibilityNodeData.cpp
     WebView/VimConfig.cpp
+    WebView/VimHints.cpp
     WebAuthentication/AuthenticatorMessages.cpp
     WebView/ConsoleOutputBuffer.cpp
     WebView/HostDisplay.cpp

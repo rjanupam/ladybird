@@ -193,6 +193,7 @@ impl TabSettings {
 pub struct BrowsingBehavior {
     pub enable_autoscroll: bool,
     pub enable_primary_paste: bool,
+    pub enable_vim_keys: bool,
 }
 
 /// As in Web::HTML::AutoplayPolicy.
@@ -343,6 +344,7 @@ impl Values {
             browsing_behavior: BrowsingBehavior {
                 enable_autoscroll: true,
                 enable_primary_paste: true,
+                enable_vim_keys: true,
             },
             search_engine: None,
             search_suggestions: false,

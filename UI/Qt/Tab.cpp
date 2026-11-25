@@ -22,6 +22,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ContextMenus.h>
@@ -341,6 +342,12 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     QObject::connect(m_view, &WebContentView::image_overlay_needs_update, this, &Tab::update_hover_label);
+
+    // NB: The commands come only while this tab's page handles a key press, so this tab is the current one.
+    view().on_vim_command = [this](String const& command, String const& argument, u32 count) {
+        if (!run_browser_command(*this, command, argument, count))
+            warnln("vimrc: unknown command '{}'", command);
+    };
 
     view().on_link_hover = [this](auto const& url) {
         // A hover can arrive after hideEvent(). Showing the tooltip then can keep Qt running after the last window closed.

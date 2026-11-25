@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::time::MonotonicTime;
-use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixelRect};
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategyType;
 use libcompositing_rust::scrolling::{AsyncScrollNodeStableID, CompositorContextId, USER_SCROLL_SETTLE_DELAY};
@@ -209,7 +209,7 @@ pub(crate) fn adopt_offsets_of_compositor(document: &NodeCell) {
 pub(crate) fn scroll_for_key(document: &NodeCell, scroll_target: Option<&NodeCell>, key: u32, scroll: KeyScroll) {
     if let Some(scrolling) = scrolling_of_document(document) {
         let _call_in = scrolling.call_in();
-        scrolling.scroll_for_key(document, scroll_target, key, scroll);
+        scrolling.scroll_for_key(document, scroll_target, key, scroll, CssPixels::from_integer(100), 1.0);
     }
 }
 

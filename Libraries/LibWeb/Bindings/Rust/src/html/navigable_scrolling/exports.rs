@@ -9,8 +9,9 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libcompositing_rust::css_pixels::FfiCssPixelPoint;
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint};
 use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::scrolling::ScrollAnimationKind;
 use libcompositing_rust::scrolling::ScrollRequest;
 use libipc_rust::wire::{Decoder, Encoder};
 use libjs_rust::api::{EmbedderCell, Value, Vm};
@@ -376,6 +377,40 @@ pub unsafe extern "C" fn web_dom_element_perform_a_scroll(
 pub extern "C" fn web_navigable_scrolling_viewport_page_step(document: &NodeCell) -> f64 {
     ScrollBox::of_node(on_main_thread(), document, document)
         .map_or(0.0, |viewport| viewport.page_scroll_distance().to_double())
+}
+
+/// The default action of a key that scrolls `document`, the active document, from `scroll_target`, which keeps the
+/// gesture of each box it scrolls in progress until it is released. An arrow key scrolls by `line_distance`, and a page
+/// key by `page_fraction` of a page.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_scroll_for_key(
+    scrolling: &Scrolling,
+    document: &NodeCell,
+    scroll_target: Option<&NodeCell>,
+    key: u32,
+    scroll: cssom_view::KeyScroll,
+    line_distance: f64,
+    page_fraction: f64,
+) {
+    let _call_in = scrolling.call_in();
+    let line_distance = CssPixels::nearest_value_for(line_distance);
+    scrolling.scroll_for_key(document, scroll_target, key, scroll, line_distance, page_fraction);
+}
+
+/// Whether a key would scroll the box in the row `slot` of `document` along the axis of `direction`, either way.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_key_scrolls_box_along(
+    scrolling: &Scrolling,
+    document: &NodeCell,
+    slot: u32,
+    direction: &FfiCssPixelPoint,
+) -> bool {
+    let _call_in = scrolling.call_in();
+    let scrolling_box = layout_box(document, slot);
+    let forward: CssPixelPoint = (*direction).into();
+    let backward = super::point(-forward.x, -forward.y);
+    scrolling.continued_scroll_step_moves(scrolling_box, forward, ScrollAnimationKind::Keyboard)
+        || scrolling.continued_scroll_step_moves(scrolling_box, backward, ScrollAnimationKind::Keyboard)
 }
 
 #[unsafe(no_mangle)]

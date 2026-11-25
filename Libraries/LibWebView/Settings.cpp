@@ -136,7 +136,7 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
     m_filter_list_updates_enabled = values.filter_list_updates_enabled;
     m_update_checks_enabled = values.update_checks_enabled;
     m_content_blocker_enabled = values.content_blocker_enabled;
-    m_browsing_behavior = { values.browsing_behavior.enable_autoscroll, values.browsing_behavior.enable_primary_paste };
+    m_browsing_behavior = { values.browsing_behavior.enable_autoscroll, values.browsing_behavior.enable_primary_paste, values.browsing_behavior.enable_vim_keys };
     for (size_t i = 0; i < m_permission_policies.size(); ++i)
         m_permission_policies[i] = values.blocked_permissions[i] ? PermissionPolicy::Block : PermissionPolicy::Ask;
     for (size_t i = 0; i < m_config_variables.size(); ++i)

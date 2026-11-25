@@ -283,6 +283,7 @@ impl BrowsingBehavior {
         Self {
             enable_autoscroll: json.bool("enableAutoscroll").unwrap_or(true),
             enable_primary_paste: json.bool("enablePrimaryPaste").unwrap_or(true),
+            enable_vim_keys: json.bool("enableVimKeys").unwrap_or(true),
         }
     }
 }
@@ -566,6 +567,7 @@ impl Values {
             json!({
                 "enableAutoscroll": self.browsing_behavior.enable_autoscroll,
                 "enablePrimaryPaste": self.browsing_behavior.enable_primary_paste,
+                "enableVimKeys": self.browsing_behavior.enable_vim_keys,
             }),
         );
 

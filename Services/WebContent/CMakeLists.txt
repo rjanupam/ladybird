@@ -5,6 +5,7 @@ set(SOURCES
     PageClient.cpp
     PageHost.cpp
     TestConnection.cpp
+    VimMode.cpp
     WebContentCompositorHost.cpp
     WebDriverBiDi.cpp
     WebDriverConnection.cpp

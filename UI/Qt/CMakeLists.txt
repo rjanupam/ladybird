@@ -27,6 +27,7 @@ add_library(ladybird_impl STATIC
     BookmarksPage.cpp
     DownloadPresentation.cpp
     DownloadsPage.cpp
+    BrowserCommands.cpp
     BrowserWindow.cpp
     CardDialog.cpp
     ChromeStyle.cpp

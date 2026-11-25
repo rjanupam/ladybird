@@ -6,4 +6,5 @@
 struct WebView::BrowsingBehavior {
     bool enable_autoscroll;
     bool enable_primary_paste;
+    bool enable_vim_keys;
 }

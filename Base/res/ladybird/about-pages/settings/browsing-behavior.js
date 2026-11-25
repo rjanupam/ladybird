@@ -1,6 +1,7 @@
 const enableAutoscroll = document.querySelector("#enable-autoscroll");
 const enablePrimaryPaste = document.querySelector("#enable-primary-paste");
 const enablePrimaryPasteGroup = document.querySelector("#enable-primary-paste-group");
+const enableVimKeys = document.querySelector("#enable-vim-keys");
 
 let BROWSING_BEHAVIOR = {};
 
@@ -17,6 +18,7 @@ const loadSettings = settings => {
 
     enableAutoscroll.checked = !!BROWSING_BEHAVIOR.enableAutoscroll;
     enablePrimaryPaste.checked = !!BROWSING_BEHAVIOR.enablePrimaryPaste;
+    enableVimKeys.checked = !!BROWSING_BEHAVIOR.enableVimKeys;
 };
 
 function addChangeHandler(input, name) {
@@ -28,6 +30,7 @@ function addChangeHandler(input, name) {
 
 addChangeHandler(enableAutoscroll, "enableAutoscroll");
 addChangeHandler(enablePrimaryPaste, "enablePrimaryPaste");
+addChangeHandler(enableVimKeys, "enableVimKeys");
 
 document.addEventListener("WebUIMessage", event => {
     if (event.detail.name === "loadFeatures") {

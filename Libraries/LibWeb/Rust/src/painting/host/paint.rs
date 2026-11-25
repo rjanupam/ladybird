@@ -60,6 +60,7 @@ pub struct FfiRecordingInputs {
     // Per-document facts the host resolves once per recording.
     pub caret: FfiCaretPaint,
     pub inspector_highlight_label: FfiInspectorHighlightLabel,
+    pub vim_hints: FfiVimHints,
     pub dims_page_for_find_in_page: bool,
     pub find_in_page_dim_opacity: f32,
     pub find_in_page_current_match_scale: f32,
@@ -88,7 +89,7 @@ impl FfiRecordingInputs {
     ) -> crate::painting::record::inputs::UnframedRecordingInputs {
         use crate::painting::force_dark::ForceDarkSettings;
         use crate::painting::record::inputs::{
-            CaretPaint, CaretTarget, InspectorHighlight, RecordingInputs, UnframedRecordingInputs,
+            CaretPaint, CaretTarget, InspectorHighlight, RecordingInputs, UnframedRecordingInputs, VimHint, VimHints,
         };
 
         // SAFETY: The caller lends these arrays and buffers for this call.
@@ -177,6 +178,28 @@ impl FfiRecordingInputs {
                 .caret_debug_rect
                 .has_value
                 .then(|| self.caret_debug_rect.value.into()),
+            vim_hints: (self.vim_hints.hint_count != 0).then(|| {
+                // SAFETY: The caller lends the hints and the bytes of their labels.
+                let (hints, labels) = unsafe {
+                    (
+                        ak::slice_from_raw_parts(self.vim_hints.hints, self.vim_hints.hint_count),
+                        ak::slice_from_raw_parts(self.vim_hints.labels, self.vim_hints.labels_byte_count),
+                    )
+                };
+                VimHints {
+                    hints: hints
+                        .iter()
+                        .map(|hint| VimHint {
+                            rect: hint.rect.into(),
+                            label: labels
+                                .get(hint.label_offset..hint.label_offset + hint.label_byte_count)
+                                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                                .unwrap_or_default(),
+                        })
+                        .collect(),
+                    typed_length: self.vim_hints.typed_length,
+                }
+            }),
             caret: caret_target.map(|target| CaretPaint {
                 target,
                 rect: crate::painting::space::PageRect::new(caret.rect.into()),
@@ -224,6 +247,27 @@ pub struct FfiCaretPaint {
 pub struct FfiInspectorHighlightLabel {
     pub text: *const u8,
     pub text_byte_count: usize,
+}
+
+/// A link hint of the vim keys: where it is in the viewport, and its label, a range of the bytes of `FfiVimHints::labels`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FfiVimHint {
+    pub rect: used_values::FfiCssPixelRect,
+    pub label_offset: usize,
+    pub label_byte_count: usize,
+}
+
+/// The link hints of the vim keys, with their labels as UTF-8 live for the recording call. The first `typed_length`
+/// bytes of each label have been typed so far.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FfiVimHints {
+    pub hints: *const FfiVimHint,
+    pub hint_count: usize,
+    pub labels: *const u8,
+    pub labels_byte_count: usize,
+    pub typed_length: usize,
 }
 
 #[derive(Clone, Copy, Debug)]

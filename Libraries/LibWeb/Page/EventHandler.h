@@ -125,6 +125,34 @@ public:
     // A step of the handling of a key in the document, see Rust/src/html/key_input.rs.
     static DOM::RustFFI::EventResult key_input_step(DOM::Node* document, DOM::RustFFI::EventHandlerStep, u32 modifiers);
 
+    // Keyboard navigation of the browser's own, such as vim keys: it scrolls as the matching key would, but without
+    // the page seeing a key. The scroll is held until the key that started it is released.
+    enum class NavigationScroll : u8 {
+        Up,
+        Down,
+        Left,
+        Right,
+        HalfPageUp,
+        HalfPageDown,
+        PageUp,
+        PageDown,
+        Top,
+        Bottom,
+        LeftEdge,
+        RightEdge,
+    };
+    EventResult perform_navigation_scroll(NavigationScroll, UIEvents::KeyCode held_key, Optional<int> step_distance = {});
+
+    // The embedder sees each key event before the page does. When the interceptor returns a result, the event is
+    // finished with it, and the page never sees the key.
+    using KeyInterceptor = Function<Optional<EventResult>(Page&, KeyEvent const&)>;
+    static void set_key_interceptor(KeyInterceptor);
+    static Optional<EventResult> run_key_interceptor(Page&, KeyEvent const&);
+    // The embedder hears of each mouse press and wheel turn before the page does.
+    using PointerInputObserver = Function<void(Page&)>;
+    static void set_pointer_input_observer(PointerInputObserver);
+    static void run_pointer_input_observer(Page&);
+
     EventResult handle_drag_and_drop_event(DragEvent::Type, CSSPixelPoint, CSSPixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Vector<HTML::SelectedFile> files);
     EventResult handle_pinch_event(CSSPixelPoint, PinchEvent const&, Optional<RemoteInputEventTarget>* remote_target);
     [[nodiscard]] EventResult perform_paste_action(Clipboard::PasteMode);
@@ -157,7 +185,10 @@ public:
 
 private:
     MouseContext mouse_context() const;
-
+    GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
+    GC::Ptr<DOM::Element> navigation_scroll_fallback(CSSPixelPoint direction);
+    // NB: A navigation scroll can take a line's distance of its own, and scroll by part of a page.
+    void scroll_for_key(DOM::Document&, UIEvents::KeyCode held_key, DOM::RustFFI::KeyScroll, Optional<CSSPixels> line_distance = {}, double page_fraction = 1.0);
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
 
     EventResult finish_pointer_input(EventResult, PointerInputOutcome const&, u32 button, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target);
@@ -168,6 +199,9 @@ private:
 
     GC::Ref<HTML::LocalNavigable> m_navigable;
 
+    // The box that navigation scrolls go to when nothing the keys would scroll scrolls, and whether one is going there.
+    GC::Weak<DOM::Element> m_navigation_scroll_fallback;
+    bool m_is_scrolling_navigation_fallback { false };
     // The time of the compositor's frame whose animations moved what is under the pointer, which the hover samples
     // them at.
     Optional<i64> m_visual_animation_sample_time_nanoseconds;
