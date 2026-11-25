@@ -246,6 +246,10 @@ impl TabSettings {
             &mut tabs.keep_spare_web_content_process,
             json.bool("keepSpareWebContentProcess"),
         );
+        set(
+            &mut tabs.cycle_tabs_in_recently_used_order,
+            json.bool("cycleTabsInRecentlyUsedOrder"),
+        );
         tabs
     }
 
@@ -260,6 +264,7 @@ impl TabSettings {
             "discardHiddenTabsAfterMinutes": self.discard_hidden_tabs_after_minutes,
             "tabProcesses": self.tab_processes.name(),
             "keepSpareWebContentProcess": self.keep_spare_web_content_process,
+            "cycleTabsInRecentlyUsedOrder": self.cycle_tabs_in_recently_used_order,
         });
         for (key, width) in [
             ("verticalTabsExpandedWidth", self.vertical_tabs_expanded_width),

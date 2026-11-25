@@ -168,6 +168,7 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
         .discard_hidden_tabs_after_minutes = values.tabs.discard_hidden_tabs_after_minutes,
         .tab_processes = static_cast<TabProcesses>(values.tabs.tab_processes),
         .keep_spare_web_content_process = values.tabs.keep_spare_web_content_process,
+        .cycle_tabs_in_recently_used_order = values.tabs.cycle_tabs_in_recently_used_order,
     };
     m_window_settings = {
         .position = values.window.has_position ? Gfx::IntPoint { values.window.x, values.window.y } : Optional<Gfx::IntPoint> {},
@@ -353,6 +354,7 @@ void Settings::set_tab_settings(TabSettings const& tabs)
                                    .discard_hidden_tabs_after_minutes = tabs.discard_hidden_tabs_after_minutes,
                                    .tab_processes = static_cast<FFI::TabProcesses>(tabs.tab_processes),
                                    .keep_spare_web_content_process = tabs.keep_spare_web_content_process,
+                                   .cycle_tabs_in_recently_used_order = tabs.cycle_tabs_in_recently_used_order,
                                } } });
 }
 

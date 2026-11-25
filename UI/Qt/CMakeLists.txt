@@ -86,6 +86,8 @@ add_library(ladybird_impl STATIC
     SystemPrompt.cpp
     Tab.cpp
     TabBar.cpp
+    TabCycler.cpp
+    TabSwitcherPopup.cpp
     Theme.cpp
     VersionPage.cpp
     WaylandPointerLock.cpp

@@ -160,6 +160,7 @@ pub struct TabSettings {
     pub discard_hidden_tabs_after_minutes: u32,
     pub tab_processes: TabProcesses,
     pub keep_spare_web_content_process: bool,
+    pub cycle_tabs_in_recently_used_order: bool,
 }
 
 impl Default for TabSettings {
@@ -176,6 +177,7 @@ impl Default for TabSettings {
             discard_hidden_tabs_after_minutes: 120,
             tab_processes: TabProcesses::PerOrigin,
             keep_spare_web_content_process: false,
+            cycle_tabs_in_recently_used_order: true,
         }
     }
 }
