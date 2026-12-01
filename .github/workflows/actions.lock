@@ -40,6 +40,10 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'devcontainers/ci@v0.3.1900000450'
         - 'docker/login-action@v4.8.0'
+    '.github/workflows/fork-build.yml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/js-and-wasm-artifacts.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

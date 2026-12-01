@@ -1,0 +1,144 @@
+name: Fork Build (Arch Linux)
+
+run-name: Fork Build of ${{ inputs.ref || github.ref_name }}${{ inputs.lto && ' with LTO' || '' }}
+
+# Builds this fork's patched browser for Arch Linux and publishes it as the `latest` release, so that it can be fetched
+# with `gh release download latest -p 'ladybird-arch-x86_64.tar.zst'` instead of being compiled locally.
+#
+# It only runs when started by hand. GitHub lists a workflow_dispatch workflow only if it is on the default branch, so
+# make the branch that carries the patches the fork's default branch. It builds the branch it is started from, unless
+# it is given another ref.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit to build (the branch it is started from if empty)'
+        required: false
+        default: ''
+        type: string
+      lto:
+        description: 'Link with LTO (smaller and faster, but a much longer and memory hungry link)'
+        required: false
+        default: false
+        type: boolean
+      publish:
+        description: 'Publish the build as the `latest` release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-build
+  cancel-in-progress: false
+
+jobs:
+  Build:
+    if: github.repository != 'LadybirdBrowser/ladybird'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+
+    steps:
+      # The build stops itself at this deadline, which leaves time to save the caches before the job's timeout. A first
+      # build that runs out of time still saves what it built, so the next run picks up from there.
+      - name: Set the build deadline
+        run: echo "DEADLINE=$(( $(date +%s) + 315 * 60 ))" >> "$GITHUB_ENV"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Resolve the revision
+        id: revision
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Every run saves new caches under its own key and restores the newest one by prefix. GitHub evicts the oldest
+      # entries once the repository's caches pass 10 GB.
+      - name: Restore the vcpkg binary cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: Build/caches/vcpkg-binary-cache
+          key: fork-vcpkg-arch-${{ inputs.lto }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fork-vcpkg-arch-${{ inputs.lto }}-
+
+      - name: Restore the compiler caches
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            .ccache
+            .sccache
+          key: fork-ccache-arch-${{ inputs.lto }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fork-ccache-arch-${{ inputs.lto }}-
+
+      - name: Build in an Arch Linux container
+        id: build
+        env:
+          LTO: ${{ inputs.lto && 'ON' || 'OFF' }}
+        run: |
+          docker run --rm --init \
+            -v "$GITHUB_WORKSPACE:/src" -w /src \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEADLINE -e LTO \
+            docker.io/library/archlinux:latest \
+            bash /src/.github/fork/build-arch.sh
+
+      - name: Save the vcpkg binary cache
+        if: ${{ always() && steps.build.outcome != 'skipped' }}
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: Build/caches/vcpkg-binary-cache
+          key: fork-vcpkg-arch-${{ inputs.lto }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save the compiler caches
+        if: ${{ always() && steps.build.outcome != 'skipped' }}
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            .ccache
+            .sccache
+          key: fork-ccache-arch-${{ inputs.lto }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Publish the `latest` release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.revision.outputs.sha }}
+          SHORT_SHA: ${{ steps.revision.outputs.short }}
+          REF: ${{ inputs.ref || github.ref_name }}
+          LTO: ${{ inputs.lto && 'ON' || 'OFF' }}
+        run: |
+          gh release delete latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest out/ladybird-arch-x86_64.tar.zst \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --latest \
+            --title "Arch Linux build of ${REF} (${SHORT_SHA})" \
+            --notes "Built from \`${REF}\` at ${SHA} for Arch Linux x86_64, with LTO ${LTO}.
+
+          It links against Arch's Qt and system libraries, so run it on an up to date Arch system.
+
+          \`\`\`
+          gh release download latest -R ${GITHUB_REPOSITORY} -p 'ladybird-arch-x86_64.tar.zst' --clobber
+          tar -xf ladybird-arch-x86_64.tar.zst
+          ./ladybird/bin/Ladybird
+          \`\`\`"
+
+      - name: Upload the build to the run
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: out/ladybird-arch-x86_64.tar.zst
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
