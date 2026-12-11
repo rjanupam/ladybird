@@ -3793,6 +3793,12 @@ void WebContentPage::did_request_vim_command(String command, String argument, u3
         view().on_vim_command(command, argument, count);
 }
 
+void WebContentPage::did_change_vim_status(WebView::VimKeysMode mode, u32 count, String keys)
+{
+    if (view().on_vim_status_change)
+        view().on_vim_status_change(mode, count, keys);
+}
+
 void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)
 {
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a

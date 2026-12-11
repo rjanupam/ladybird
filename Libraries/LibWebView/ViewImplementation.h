@@ -74,6 +74,7 @@
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 #include <LibWebCommon/WebView/PageInfo.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
+#include <LibWebCommon/WebView/VimConfig.h>
 #include <LibWebCommon/WebView/ZoomLevel.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -880,6 +881,8 @@ public:
     Function<void(String const&)> on_test_finish;
     // Vim keys: a command for the browser.
     Function<void(String const& command, String const& argument, u32 count)> on_vim_command;
+    // Vim keys: the mode of the page, and the count and keys typed toward a command.
+    Function<void(WebView::VimKeysMode, u32 count, String const& keys)> on_vim_status_change;
     Function<void(double milliseconds)> on_set_test_timeout;
     Function<void(JsonValue)> on_reference_test_metadata;
     Function<void(size_t current_match_index, Optional<size_t> const& total_match_count)> on_find_in_page;

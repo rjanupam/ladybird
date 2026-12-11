@@ -406,6 +406,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
         forward(command, argument, count);
     };
+    on_vim_status_change = [this](WebView::VimKeysMode mode, u32 count, String const& keys) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::ViewVimStatusChange>(view_id(), mode, count, keys);
+    };
     on_title_change = forward_event<Messages::HubClient::ViewTitleChange>(*this);
     on_url_change = forward_event<Messages::HubClient::ViewUrlChange>(*this);
     on_loading_state_change = forward_event<Messages::HubClient::ViewLoadingStateChange>(*this);
