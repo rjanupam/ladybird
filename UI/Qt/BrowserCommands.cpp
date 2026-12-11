@@ -59,6 +59,7 @@ static constexpr StringView s_copy_url_vim[] = { "copyCurrentUrl"sv };
 static constexpr StringView s_copy_text_vim[] = { "copyText"sv };
 static constexpr StringView s_find_aliases[] = { "/"sv };
 static constexpr StringView s_find_vim[] = { "enterFindMode"sv };
+static constexpr StringView s_nohlsearch_aliases[] = { "noh"sv, "nohl"sv };
 static constexpr StringView s_find_next_vim[] = { "performFind"sv };
 static constexpr StringView s_find_previous_vim[] = { "performBackwardsFind"sv };
 static constexpr StringView s_zoom_in_vim[] = { "zoomIn"sv };
@@ -99,6 +100,7 @@ static constexpr BrowserCommand s_commands[] = {
     { "copy-text"sv, {}, s_copy_text_vim, "Copy text"sv, Argument::Text, false },
     { "find"sv, s_find_aliases, s_find_vim, "Find in page"sv },
     { "find-next"sv, {}, s_find_next_vim, "Find the next match"sv },
+    { "nohlsearch"sv, s_nohlsearch_aliases, {}, "Clear the search and its highlights"sv },
     { "find-previous"sv, {}, s_find_previous_vim, "Find the previous match"sv },
     { "zoom-in"sv, {}, s_zoom_in_vim, "Zoom in"sv },
     { "zoom-out"sv, {}, s_zoom_out_vim, "Zoom out"sv },
@@ -358,11 +360,24 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
     } else if (command_name == "copy-text"sv) {
         application.set_clipboard_text(argument);
     } else if (command_name == "find"sv) {
-        trigger(application.find_in_page_action());
+        // NB: In the vim layout, the bar finds in the page, as vim's / does.
+        if (window && window->tab_widget().is_vim_layout())
+            window->tab_widget().status_bar().open_search();
+        else
+            trigger(application.find_in_page_action());
+    } else if (command_name == "nohlsearch"sv) {
+        if (window && !window->tab_widget().status_bar().clear_search())
+            tab.view().find_in_page_end();
     } else if (command_name == "find-next"sv) {
-        repeat([&] { tab.find_next(); });
+        if (window && window->tab_widget().is_vim_layout() && window->tab_widget().status_bar().has_search())
+            repeat([&] { tab.view().find_in_page_next_match(); });
+        else
+            repeat([&] { tab.find_next(); });
     } else if (command_name == "find-previous"sv) {
-        repeat([&] { tab.find_previous(); });
+        if (window && window->tab_widget().is_vim_layout() && window->tab_widget().status_bar().has_search())
+            repeat([&] { tab.view().find_in_page_previous_match(); });
+        else
+            repeat([&] { tab.find_previous(); });
     } else if (command_name == "zoom-in"sv) {
         repeat([&] { trigger(application.zoom_in_action()); });
     } else if (command_name == "zoom-out"sv) {

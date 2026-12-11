@@ -76,6 +76,13 @@ public:
     void close_command_line();
     bool is_command_line_open() const { return m_command_line_open; }
 
+    // In the vim layout, / finds in the page from the bar, as vim's / does, rather than from the find bar.
+    void open_search();
+    // Whether a search made from the bar is in effect, which n and N step through.
+    bool has_search() const { return !m_search_query.isEmpty(); }
+    // Ends the search, and its highlights. Returns whether there was one.
+    bool clear_search();
+
     // Whether the bar shows the link under the pointer, so the page need not.
     bool shows_hovered_links() const;
 
@@ -131,12 +138,15 @@ private:
     QLabel* m_keys_label { nullptr };
     QLabel* m_loading_label { nullptr };
     QLabel* m_zoom_label { nullptr };
+    QLabel* m_find_label { nullptr };
     QLabel* m_tabs_label { nullptr };
 
     QWidget* m_command_row { nullptr };
     QLabel* m_prompt_label { nullptr };
     QLineEdit* m_command_line { nullptr };
     bool m_command_line_open { false };
+    bool m_search_mode { false };
+    QString m_search_query;
 
     CompletionPanel* m_panel { nullptr };
     PanelContent m_panel_content { PanelContent::None };

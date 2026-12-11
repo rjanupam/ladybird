@@ -164,6 +164,10 @@ public:
     WebView::VimKeysMode vim_mode() const { return m_vim_mode; }
     u32 vim_count() const { return m_vim_count; }
     QString const& vim_keys() const { return m_vim_keys; }
+
+    // The last result of finding in the page: the match that is selected, and how many there are once known.
+    size_t find_current_match() const { return m_find_current_match; }
+    Optional<size_t> const& find_match_count() const { return m_find_match_count; }
     WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
     Optional<Compositing::CompositorLayersDescription> const& compositor_layers() const { return m_compositor_layers; }
 
@@ -211,6 +215,7 @@ signals:
     void loaded();
     void hovered_link_changed();
     void vim_status_changed();
+    void find_result_changed();
 
 private:
     void create_tab_shell();
@@ -270,6 +275,8 @@ private:
     WebView::VimKeysMode m_vim_mode { WebView::VimKeysMode::Normal };
     u32 m_vim_count { 0 };
     QString m_vim_keys;
+    size_t m_find_current_match { 0 };
+    Optional<size_t> m_find_match_count;
     bool m_hover_text_is_on_right { false };
     // Whether the view stacks the hover text above the page itself, in place of the hover label.
     bool m_hover_text_is_over_page { false };

@@ -50,7 +50,6 @@ static constexpr size_t MAX_HISTORY = 100;
 
 static constexpr int PANEL_RADIUS = 10;
 static constexpr int PANEL_PADDING = 4;
-static constexpr int PANEL_GAP = 6;
 static constexpr int PANEL_MAX_WIDTH = 860;
 static constexpr int PANEL_HEADER_HEIGHT = 22;
 static constexpr int PANEL_FOOTER_HEIGHT = 22;
@@ -148,8 +147,9 @@ static Vector<int> substring_positions(QString const& pattern, QString const& te
 
 // The panel
 
-// The list above the status bar, as a floating card: a header that says what is listed, the rows, and a footer with
-// the keys that work in it. It takes no focus, so the command line keeps the keys while it is clicked.
+// The list above the status bar, attached to it as a part of it: it stands on the bar at the window's leading edge, in
+// the bar's colors, with only its far top corner rounded. It holds a header that says what is listed, the rows, and a
+// footer with the keys that work in it. It takes no focus, so the command line keeps the keys while it is clicked.
 class CompletionPanel final : public QWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -164,7 +164,6 @@ public:
         setAttribute(Qt::WA_DontCreateNativeAncestors);
         setAttribute(Qt::WA_NativeWindow);
 #endif
-        cast_floating_shadow(*this, PANEL_RADIUS);
         hide();
     }
 
@@ -196,6 +195,12 @@ public:
         update();
     }
 
+    void set_spans_bar(bool spans_bar)
+    {
+        m_spans_bar = spans_bar;
+        update();
+    }
+
     int preferred_height() const
     {
         return 2 * PANEL_PADDING + (m_header.isEmpty() ? 0 : PANEL_HEADER_HEIGHT) + static_cast<int>(visible_row_count()) * PANEL_ROW_HEIGHT
@@ -209,11 +214,33 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
+        // NB: The panel meets the bar along its bottom edge, so only its top edge and its far edge are drawn, and only
+        //     the corner between them is rounded. Where it spans the whole bar, it has no far edge.
+        auto const& chrome = Theme::chrome(*this);
+        auto spans_bar = m_spans_bar;
+        QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, spans_bar ? 0.5 : -0.5, 0.5);
         QPainterPath card;
-        card.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), PANEL_RADIUS, PANEL_RADIUS);
-        painter.fillPath(card, panel.surface);
-        painter.setPen(QPen(panel.edge, 1));
-        painter.drawPath(card);
+        card.moveTo(bounds.bottomLeft());
+        card.lineTo(bounds.topLeft());
+        if (spans_bar) {
+            card.lineTo(bounds.topRight());
+        } else {
+            card.lineTo(bounds.right() - PANEL_RADIUS, bounds.top());
+            card.quadTo(bounds.topRight(), QPointF(bounds.right(), bounds.top() + PANEL_RADIUS));
+        }
+        card.lineTo(bounds.bottomRight());
+        painter.fillPath(card, chrome.toolbar);
+        QPainterPath edge;
+        edge.moveTo(bounds.topLeft());
+        if (spans_bar) {
+            edge.lineTo(bounds.topRight());
+        } else {
+            edge.lineTo(bounds.right() - PANEL_RADIUS, bounds.top());
+            edge.quadTo(bounds.topRight(), QPointF(bounds.right(), bounds.top() + PANEL_RADIUS));
+            edge.lineTo(bounds.bottomRight());
+        }
+        painter.setPen(QPen(chrome.divider, 1));
+        painter.drawPath(edge);
 
         int y = PANEL_PADDING;
         auto content_left = PANEL_PADDING;
@@ -406,6 +433,7 @@ private:
     bool m_selectable { true };
     bool m_titles_are_keys { false };
     bool m_has_icons { false };
+    bool m_spans_bar { false };
     Optional<size_t> m_selected;
     Optional<size_t> m_hovered;
     size_t m_first_visible { 0 };
@@ -718,9 +746,10 @@ enum class Chip : u8 {
     PassNextKey,
     Hints,
     Command,
+    Search,
 };
 
-static constexpr Chip s_chips[] = { Chip::Normal, Chip::Insert, Chip::PassNextKey, Chip::Hints, Chip::Command };
+static constexpr Chip s_chips[] = { Chip::Normal, Chip::Insert, Chip::PassNextKey, Chip::Hints, Chip::Command, Chip::Search };
 
 static Chip chip_for_mode(WebView::VimKeysMode mode)
 {
@@ -751,6 +780,8 @@ static QString chip_text(Chip chip)
         return QStringLiteral("HINTS");
     case Chip::Command:
         return QStringLiteral("COMMAND");
+    case Chip::Search:
+        return QStringLiteral("SEARCH");
     }
     VERIFY_NOT_REACHED();
 }
@@ -770,6 +801,8 @@ static QColor chip_color(Chip chip, bool is_dark)
         return is_dark ? QColor(0xfa, 0xbd, 0x2f) : QColor(0xb5, 0x76, 0x14);
     case Chip::Command:
         return is_dark ? QColor(0x8e, 0xc0, 0x7c) : QColor(0x42, 0x7b, 0x58);
+    case Chip::Search:
+        return is_dark ? QColor(0xfe, 0x80, 0x19) : QColor(0xaf, 0x3a, 0x03);
     }
     VERIFY_NOT_REACHED();
 }
@@ -837,8 +870,10 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     m_keys_label = make_label(m_status_row);
     m_loading_label = make_label(m_status_row);
     m_zoom_label = make_label(m_status_row);
+    m_find_label = make_label(m_status_row);
     m_tabs_label = make_label(m_status_row);
     status_layout->addWidget(m_keys_label);
+    status_layout->addWidget(m_find_label);
     status_layout->addWidget(m_loading_label);
     status_layout->addWidget(m_zoom_label);
     status_layout->addWidget(m_tabs_label);
@@ -866,6 +901,18 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     connect(m_command_line, &QLineEdit::textEdited, this, [this] {
         m_typed_text = m_command_line->text();
         m_history_index = {};
+        if (m_search_mode) {
+            // The page highlights the matches as the search is typed.
+            m_search_query = m_typed_text;
+            if (m_tab && m_tab->is_loaded()) {
+                if (m_search_query.isEmpty())
+                    m_tab->view().find_in_page_end();
+                else
+                    m_tab->view().find_in_page(utf16_string_from_qstring(m_search_query));
+            }
+            update_status();
+            return;
+        }
         update_completions();
     });
 
@@ -907,6 +954,7 @@ void StatusBar::set_tab(Tab* tab)
 
     if (m_command_line_open)
         close_command_line();
+    m_search_query = {};
 
     for (auto const& connection : m_tab_connections)
         disconnect(connection);
@@ -922,7 +970,12 @@ void StatusBar::set_tab(Tab* tab)
             update_key_hints();
         }));
         m_tab_connections.append(connect(current_tab, &Tab::loading_changed, this, update));
-        m_tab_connections.append(connect(current_tab, &Tab::url_changed, this, update));
+        m_tab_connections.append(connect(current_tab, &Tab::find_result_changed, this, update));
+        m_tab_connections.append(connect(current_tab, &Tab::url_changed, this, [this] {
+            // NB: A search is of the page it was made on.
+            m_search_query = {};
+            update_status();
+        }));
         m_tab_connections.append(connect(&m_tab->view().reset_zoom_action(), &QAction::changed, this, update));
     }
     update_status();
@@ -1020,6 +1073,15 @@ void StatusBar::update_status()
     m_message_label->setToolTip(m_message_label->text());
     m_message_label->update();
 
+    // The matches of a search made from the bar.
+    if (tab && !m_search_query.isEmpty() && tab->find_match_count().has_value()) {
+        auto total = *tab->find_match_count();
+        m_find_label->setText(total == 0 ? qformatted("/{}: no matches", m_search_query) : qformatted("/{}  {}/{}", m_search_query, tab->find_current_match() + 1, total));
+        m_find_label->show();
+    } else {
+        m_find_label->hide();
+    }
+
     m_loading_label->setText("Loading…");
     m_loading_label->setVisible(tab && tab->is_loading());
 
@@ -1069,8 +1131,9 @@ void StatusBar::update_style()
     chip_width += m_mode_label->contentsMargins().left() + m_mode_label->contentsMargins().right() + 2;
     m_mode_label->setFixedWidth(chip_width);
     m_prompt_label->setFixedWidth(chip_width);
-    set_chip(*m_prompt_label, Chip::Command);
+    set_chip(*m_prompt_label, m_search_mode ? Chip::Search : Chip::Command);
     m_keys_label->setFont(key_font(13));
+    m_find_label->setFont(key_font(13));
 
     for (auto* label : { m_loading_label, m_zoom_label, m_tabs_label }) {
         auto palette = label->palette();
@@ -1080,6 +1143,7 @@ void StatusBar::update_style()
     auto keys_palette = m_keys_label->palette();
     keys_palette.setColor(QPalette::WindowText, Theme::accent());
     m_keys_label->setPalette(keys_palette);
+    m_find_label->setPalette(keys_palette);
 
     // The command line is part of the bar, rather than a field of its own on it.
     auto selection = Theme::address_field_text_selection(palette(), QPalette::Active);
@@ -1111,7 +1175,9 @@ void StatusBar::paintEvent(QPaintEvent*)
     auto const& chrome = Theme::chrome(*this);
     QPainter painter(this);
     painter.fillRect(rect(), chrome.toolbar);
-    painter.fillRect(QRect(0, 0, width(), 1), chrome.divider);
+    // NB: Under the panel, the bar has no edge, so the two read as one.
+    auto edge_start = m_panel && m_panel->isVisible() ? m_panel->width() : 0;
+    painter.fillRect(QRect(edge_start, 0, width() - edge_start, 1), chrome.divider);
 }
 
 void StatusBar::changeEvent(QEvent* event)
@@ -1169,6 +1235,28 @@ void StatusBar::open_command_line(QString const& text)
     update_completions();
 }
 
+bool StatusBar::clear_search()
+{
+    if (m_search_query.isEmpty())
+        return false;
+    m_search_query = {};
+    if (m_tab && m_tab->is_loaded())
+        m_tab->view().find_in_page_end();
+    update_status();
+    return true;
+}
+
+void StatusBar::open_search()
+{
+    m_search_mode = true;
+    m_search_query = {};
+    set_chip(*m_prompt_label, Chip::Search);
+    m_command_line->setPlaceholderText("Find in page   ·   Enter keeps it for n and N   ·   Esc clears it");
+    open_command_line({});
+    if (!m_command_line_open)
+        m_search_mode = false;
+}
+
 void StatusBar::close_command_line()
 {
     if (!m_command_line_open)
@@ -1190,6 +1278,11 @@ void StatusBar::close_command_line()
     m_command_row->hide();
     m_status_row->show();
     m_command_line->clear();
+    if (m_search_mode) {
+        m_search_mode = false;
+        set_chip(*m_prompt_label, Chip::Command);
+        m_command_line->setPlaceholderText("open, tabopen, tab, help… or an address");
+    }
     update_visibility(m_chrome_visible);
     update_status();
 }
@@ -1228,6 +1321,11 @@ bool StatusBar::eventFilter(QObject* watched, QEvent* event)
     auto selectable = m_panel_content == PanelContent::Completions && !m_rows.is_empty();
     switch (key_event->key()) {
     case Qt::Key_Escape:
+        if (m_search_mode) {
+            m_search_query = {};
+            if (m_tab && m_tab->is_loaded())
+                m_tab->view().find_in_page_end();
+        }
         close_command_line();
         return true;
     case Qt::Key_Return:
@@ -1279,6 +1377,10 @@ static QStringList qstring_list(Vector<String> const& strings, size_t limit = 2)
 
 void StatusBar::update_completions()
 {
+    if (m_search_mode) {
+        hide_rows();
+        return;
+    }
     m_selected_row = {};
     ++m_suggestion_query_id;
     if (m_suggestion_provider)
@@ -1572,17 +1674,20 @@ void StatusBar::hide_rows()
     m_panel_content = PanelContent::None;
     m_panel->hide();
     set_suggestions_over_page(false);
+    update();
 }
 
 void StatusBar::position_panel()
 {
     if (!m_panel || m_panel_content == PanelContent::None)
         return;
+    // NB: The panel stands right on the bar, from the window's leading edge.
     auto top_left = mapTo(&m_tab_widget, QPoint(0, 0));
-    auto margin = 8;
-    auto panel_width = min(width() - 2 * margin, PANEL_MAX_WIDTH);
+    auto panel_width = min(width(), PANEL_MAX_WIDTH);
     auto panel_height = m_panel->preferred_height();
-    m_panel->setGeometry(top_left.x() + margin, top_left.y() - PANEL_GAP - panel_height, max(0, panel_width), panel_height);
+    m_panel->set_spans_bar(panel_width >= width());
+    m_panel->setGeometry(top_left.x(), top_left.y() - panel_height, max(0, panel_width), panel_height);
+    update();
 }
 
 void StatusBar::select_completion(int offset)
@@ -1629,6 +1734,12 @@ void StatusBar::step_through_history(int offset)
 
 void StatusBar::run_command_line()
 {
+    if (m_search_mode) {
+        // NB: The search stays, with its matches highlighted, for n and N to step through from the page.
+        close_command_line();
+        return;
+    }
+
     auto text = m_command_line->text().trimmed();
 
     Optional<WebView::OmniboxDestinationKind> destination_kind;

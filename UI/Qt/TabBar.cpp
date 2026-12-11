@@ -5603,7 +5603,8 @@ void TabWidget::apply_status_bar_settings()
 
 void TabWidget::update_bookmarks_bar_visibility()
 {
-    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar());
+    // NB: The vim layout shows nothing but the page and the status bar.
+    m_bookmarks_bar->set_suppressed(bookmarks_are_in_sidebar() || m_vim_layout);
 
     auto index = m_page_column_layout->indexOf(m_bookmarks_bar);
     if (m_bookmarks_bar->shows_over_page() && index != -1)

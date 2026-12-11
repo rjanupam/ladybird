@@ -3424,6 +3424,10 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
     case Web::KeyEvent::Type::KeyDown:
         // NB: Escape stops a load only once the page has passed on it, so it still leaves a text field, ends the vim
         //     keys' link hints, or closes the page's own dialog while the page loads.
+        if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier && on_escape_passed_on && on_escape_passed_on()) {
+            event.accept();
+            break;
+        }
         if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier && is_loading()) {
             stop_loading();
             event.accept();

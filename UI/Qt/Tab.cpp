@@ -330,6 +330,11 @@ void Tab::initialize(Optional<u64> hub_view_id)
         set_vim_status(mode, count, qstring_from_ak_string(keys));
     };
 
+    // NB: In the vim layout, Escape on the page clears a search made from the status bar, as :nohlsearch does in vim.
+    m_view->on_escape_passed_on = [this] {
+        return m_window && m_window->current_tab() == this && m_window->tab_widget().status_bar().clear_search();
+    };
+
     view().on_link_hover = [this](auto const& url) {
         m_hover_text = qstring_from_ak_string(url.to_byte_string());
         update_hover_label();
@@ -427,6 +432,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_location_edit->set_camera_in_use(view().tab_indicator_visible(WebView::TabIndicator::UsingCamera));
 
     view().on_find_in_page = [this](auto current_match_index, auto const& total_match_count) {
+        m_find_current_match = current_match_index;
+        m_find_match_count = total_match_count;
+        emit find_result_changed();
         if (m_find_in_page)
             m_find_in_page->update_result_label(current_match_index, total_match_count);
     };
