@@ -88,4 +88,16 @@ struct VimEngineCommandInfo {
 
 WEBCOMMON_API VimEngineCommandInfo const* find_vim_engine_command(StringView name);
 
+// The mode of a page's vim keys, as the browser's status bar shows it.
+enum class VimKeysMode : u8 {
+    // The keys are off, or off for the page's address.
+    Off,
+    Normal,
+    // Keys go to the page: until Escape, or while a text field has the focus.
+    Insert,
+    // The next key goes to the page.
+    PassNextKey,
+    Hints,
+};
+
 }
