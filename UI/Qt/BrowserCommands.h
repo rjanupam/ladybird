@@ -6,18 +6,21 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/Span.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
-#include <AK/Types.h>
+#include <AK/Vector.h>
+#include <LibURL/URL.h>
+#include <LibWebCommon/WebView/VimConfig.h>
+#include <LibWebView/OmniboxEngagement.h>
 
 namespace Ladybird {
 
 class Tab;
 
-// The browser's commands, which the vim keys run, and which the command line runs and lists. Each has a name for the
-// command line, a few shorter names, and the names the vimrc knows it by, which are Vimium's where Vimium has the
-// command.
+// The browser's commands, which the vim keys and the status bar's command line run. Each has a name for the command
+// line, a few shorter names, and the names the vimrc knows it by, which are Vimium's where Vimium has the command.
 struct BrowserCommand {
     StringView name;
     // Other names for the command line, such as "o" for "open".
@@ -31,6 +34,8 @@ struct BrowserCommand {
         Location,
         Tab,
         Text,
+        // A key binding, for help.
+        Binding,
     };
     Argument argument { Argument::None };
     // Whether the command line lists it. Some commands are only for the vim keys.
@@ -42,6 +47,24 @@ ReadonlySpan<BrowserCommand> browser_commands();
 BrowserCommand const* find_browser_command(StringView name);
 
 // Runs the command on the tab, which is the current tab of its window. Returns false for a command it doesn't know.
-bool run_browser_command(Tab&, StringView name, String const& argument, u32 count);
+// A location chosen from the command line's completions says whether it is an address or a search.
+bool run_browser_command(Tab&, StringView name, String const& argument, u32 count, Optional<WebView::OmniboxDestinationKind> = {});
+
+// The vim keys' config, from the defaults and the vimrc.
+WebView::VimConfig const& current_vim_config();
+// Reads the vimrc again, as "gr" asks.
+void reload_vim_config();
+// The keys bound to the command, shortest first.
+Vector<String> vim_keys_for_command(BrowserCommand const&);
+// What a binding does, in a few words, for commands of the browser and of the engine alike.
+String describe_vim_binding(WebView::VimBinding const&);
+
+// Where text typed for "open" goes: an address, or a search with the search engine.
+struct ResolvedLocation {
+    String input;
+    Optional<URL::URL> url;
+    WebView::OmniboxDestinationKind destination_kind { WebView::OmniboxDestinationKind::URL };
+};
+ResolvedLocation resolve_location(String input, Optional<WebView::OmniboxDestinationKind> = {});
 
 }

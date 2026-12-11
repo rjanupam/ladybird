@@ -41,6 +41,11 @@ map yy copyCurrentUrl
 map i enterInsertMode
 map o Vomnibar.activate
 map O Vomnibar.activateInNewTab
+map ge Vomnibar.activateEditUrl
+map gE Vomnibar.activateEditUrlInNewTab
+map T Vomnibar.activateTabSelection
+map : commandLine
+map ? showHelp
 map / enterFindMode
 map n performFind
 map N performBackwardsFind

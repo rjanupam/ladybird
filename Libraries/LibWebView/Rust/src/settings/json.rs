@@ -188,6 +188,8 @@ impl Appearance {
         set(&mut appearance.show_sidebar_button, json.bool("showSidebarButton"));
         set(&mut appearance.show_home_button, json.bool("showHomeButton"));
         set(&mut appearance.show_menu_bar, json.bool("showMenuBar"));
+        set(&mut appearance.show_status_bar, json.bool("showStatusBar"));
+        set(&mut appearance.hide_toolbar, json.bool("hideToolbar"));
         set(
             &mut appearance.always_show_scrollbars,
             json.bool("alwaysShowScrollbars"),
@@ -205,6 +207,8 @@ impl Appearance {
             "showSidebarButton": self.show_sidebar_button,
             "showHomeButton": self.show_home_button,
             "showMenuBar": self.show_menu_bar,
+            "showStatusBar": self.show_status_bar,
+            "hideToolbar": self.hide_toolbar,
             "alwaysShowScrollbars": self.always_show_scrollbars,
             "showBookmarksBar": self.show_bookmarks_bar.name(),
             "interfaceTheme": self.interface_theme.name(),
