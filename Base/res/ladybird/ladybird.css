@@ -548,6 +548,37 @@ input[type="checkbox"][switch]:checked::before {
     flex-direction: column;
 }
 
+/* The vim layout is the page alone, over a status line that holds the mode and the tabs. */
+.vim-preview {
+    flex-direction: column;
+}
+
+.preview-statusline {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 10px;
+    padding: 0 4px 0 0;
+    background: var(--separator);
+}
+
+.preview-statusline b {
+    width: 14px;
+    height: 10px;
+    background: var(--preview-tab-current);
+}
+
+.preview-statusline i {
+    width: 16px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--preview-tab-inactive);
+}
+
+.preview-statusline i.active {
+    background: var(--preview-tab);
+}
+
 /* A color theme is chosen from a row of dots in its base colors. The chosen dot is ringed in its own color. */
 .color-swatches {
     display: flex;

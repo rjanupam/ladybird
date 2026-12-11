@@ -28,6 +28,7 @@ namespace Ladybird {
 
 class CompletionPanel;
 class ElidedLabel;
+class StatusBarTabs;
 class SuggestionProvider;
 class Tab;
 class TabWidget;
@@ -83,6 +84,7 @@ public:
 
 protected:
     virtual void paintEvent(QPaintEvent*) override;
+    virtual void contextMenuEvent(QContextMenuEvent*) override;
     virtual void changeEvent(QEvent*) override;
     virtual void resizeEvent(QResizeEvent*) override;
     virtual void moveEvent(QMoveEvent*) override;
@@ -100,6 +102,7 @@ private:
 
     void update_status();
     void update_style();
+    bool is_vim_layout() const;
     void update_completions();
     void update_key_hints();
     // Whether the rows' titles are keys, which are drawn as keys are.
@@ -123,6 +126,7 @@ private:
 
     QWidget* m_status_row { nullptr };
     QLabel* m_mode_label { nullptr };
+    StatusBarTabs* m_tabs { nullptr };
     ElidedLabel* m_message_label { nullptr };
     QLabel* m_keys_label { nullptr };
     QLabel* m_loading_label { nullptr };

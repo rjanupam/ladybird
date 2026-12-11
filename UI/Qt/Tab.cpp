@@ -696,7 +696,7 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
         return;
 
     // NB: Without the toolbar, the status bar's command line stands in for the address field.
-    if (m_window && m_window->tab_widget().toolbar_is_hidden_by_settings()) {
+    if (m_window && m_window->tab_widget().is_vim_layout()) {
         auto current_url = url_is_hidden() ? QString {} : qstring_from_ak_string(url().serialize());
         m_window->tab_widget().status_bar().open_command_line(QStringLiteral("open ") + current_url);
         return;

@@ -69,6 +69,7 @@
 #include <QLayoutItem>
 #include <QLinearGradient>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
@@ -5002,13 +5003,15 @@ void TabWidget::rebuild_layout_for_horizontal_tabs()
         m_tab_bar_row_layout->addWidget(m_ladybird_buttons, 0, Qt::AlignBottom);
         m_tab_bar_row_layout->addSpacing(LADYBIRD_BUTTONS_TRAILING_GAP - HORIZONTAL_TAB_END_ROOM);
     };
-    if (window_controls_on_left())
+    // NB: The vim layout has no window controls, so the hidden strip doesn't take them back.
+    auto strip_holds_window_controls = !m_vim_layout;
+    if (window_controls_on_left() && strip_holds_window_controls)
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, use_native_macos_window_controls() ? Qt::AlignVCenter : Qt::AlignBottom);
     add_ladybird_buttons();
     m_tab_bar_row_layout->addWidget(m_tab_bar, 0, Qt::AlignBottom);
     m_tab_bar_row_layout->addSpacing(new_tab_button_room);
     m_tab_bar_row_layout->addStretch(1);
-    if (!window_controls_on_left())
+    if (!window_controls_on_left() && strip_holds_window_controls)
         m_tab_bar_row_layout->addWidget(m_window_controls, 0, Qt::AlignBottom);
     place_horizontal_new_tab_button();
 }
@@ -5545,7 +5548,7 @@ void TabWidget::rebuild_page_column()
     }
     if (m_toolbar->parentWidget() != this) {
         m_toolbar->setParent(this);
-        m_toolbar->setVisible(m_tab_bar_visible && !toolbar_is_hidden_by_settings());
+        m_toolbar->setVisible(m_tab_bar_visible && !m_vim_layout);
     }
     // NB: While the sidebar toggles with everything in it, the toolbar keeps its row across the window instead.
     if (toggle_moves_toolbar()) {
@@ -5556,7 +5559,7 @@ void TabWidget::rebuild_page_column()
     }
 
     m_toolbar_follows_page_column = true;
-    m_toolbar_placeholder->setVisible(m_tab_bar_visible && !toolbar_is_hidden_by_settings());
+    m_toolbar_placeholder->setVisible(m_tab_bar_visible && !m_vim_layout);
     m_page_column_layout->addWidget(m_toolbar_placeholder);
     add_page_to_page_column();
 }
@@ -5573,10 +5576,21 @@ void TabWidget::add_page_to_page_column()
     m_page_column_layout->addWidget(&m_toolbar->performance_monitor_row());
 }
 
-bool TabWidget::toolbar_is_hidden_by_settings() const
+void TabWidget::set_vim_layout(bool vim_layout)
 {
-    auto const& appearance = Application::settings().appearance();
-    return appearance.show_status_bar && appearance.hide_toolbar && m_tab_bar->tab_layout() == TabLayout::Horizontal;
+    if (m_vim_layout == vim_layout)
+        return;
+    m_vim_layout = vim_layout;
+    rebuild_layout();
+
+    // NB: The vim layout hides the toolbar and the tab strip. Where they held the focus, Qt would hand it to whatever
+    //     comes next in the window, such as the menu bar, so the page takes it instead.
+    if (m_vim_layout) {
+        auto* focus = window()->focusWidget();
+        auto focus_is_hidden = !focus || !focus->isVisible() || m_toolbar->isAncestorOf(focus) || m_tab_bar_row->isAncestorOf(focus) || is<QMenuBar>(*focus);
+        if (auto* current = tab(current_index()); focus_is_hidden && current && current->is_loaded())
+            current->view().setFocus();
+    }
 }
 
 void TabWidget::apply_status_bar_settings()
@@ -5872,9 +5886,9 @@ void TabWidget::update_tab_chrome_visibility()
 {
     auto tab_layout = m_tab_bar->tab_layout();
     auto is_horizontal = tab_layout == TabLayout::Horizontal;
-    auto show_top_row = m_tab_bar_visible && is_horizontal;
+    auto show_top_row = m_tab_bar_visible && is_horizontal && !m_vim_layout;
     m_tab_bar_row->setVisible(show_top_row);
-    auto show_toolbar = m_tab_bar_visible && !toolbar_is_hidden_by_settings();
+    auto show_toolbar = m_tab_bar_visible && !m_vim_layout;
     m_toolbar->setVisible(show_toolbar);
     m_toolbar_placeholder->setVisible(show_toolbar && m_toolbar_follows_page_column);
     m_status_bar->update_visibility(m_tab_bar_visible);
@@ -5885,6 +5899,9 @@ void TabWidget::update_tab_chrome_visibility()
     auto show_window_controls = m_window_controls_visible
         && m_tab_bar_visible
         && (is_horizontal || (!use_native_macos_window_controls() && (vertical_tabs_hold_window_controls() || toolbar_is_in_sidebar())));
+    // NB: The vim layout has no window controls; the window manager's keys move and close the window.
+    if (m_vim_layout)
+        show_window_controls = false;
     if (m_window_controls_reveal) {
         // NB: Without a toolbar row or a tab strip, nothing holds the window controls, so they stay out of sight.
         if (show_window_controls && !is_horizontal && !vertical_tabs_hold_window_controls()) {

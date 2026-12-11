@@ -66,7 +66,7 @@ static constexpr StringView s_zoom_out_vim[] = { "zoomOut"sv };
 static constexpr StringView s_zoom_reset_vim[] = { "zoomReset"sv };
 static constexpr StringView s_new_window_aliases[] = { "window"sv, "winopen"sv };
 static constexpr StringView s_private_window_aliases[] = { "private"sv };
-static constexpr StringView s_toolbar_vim[] = { "toggleToolbar"sv };
+static constexpr StringView s_layout_vim[] = { "setLayout"sv };
 static constexpr StringView s_status_bar_vim[] = { "toggleStatusBar"sv };
 static constexpr StringView s_help_aliases[] = { "?"sv, "h"sv };
 static constexpr StringView s_help_vim[] = { "showHelp"sv };
@@ -110,7 +110,7 @@ static constexpr BrowserCommand s_commands[] = {
     { "history"sv, {}, {}, "Open the history"sv },
     { "bookmarks"sv, {}, {}, "Open the bookmarks"sv },
     { "sidebar"sv, {}, {}, "Show or hide the sidebar"sv },
-    { "toolbar"sv, {}, s_toolbar_vim, "Show or hide the toolbar"sv },
+    { "layout"sv, {}, s_layout_vim, "Switch the layout: top, side, sidebar or vim"sv, Argument::Layout },
     { "statusbar"sv, {}, s_status_bar_vim, "Show or hide the status bar"sv },
     { "help"sv, s_help_aliases, s_help_vim, "List the vim keys"sv, Argument::Binding },
     { "quit-browser"sv, s_quit_aliases, {}, "Quit the browser"sv },
@@ -136,6 +136,19 @@ BrowserCommand const* find_browser_command(StringView name)
         }
     }
     return nullptr;
+}
+
+// NB: Settings::browsing_behavior() asks the WebView::Application, which only the Hub has, so the setting is read from
+//     the settings as they are saved.
+bool vim_keys_enabled()
+{
+    auto json = Application::settings().serialize_json();
+    if (!json.is_object())
+        return true;
+    auto browsing_behavior = json.as_object().get_object("browsingBehavior"sv);
+    if (!browsing_behavior.has_value())
+        return true;
+    return browsing_behavior->get_bool("enableVimKeys"sv).value_or(true);
 }
 
 // NB: The Hub reads the same vimrc for the pages, at the same times: once, and again for "gr", which it passes on.
@@ -373,8 +386,28 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
     } else if (command_name == "sidebar"sv) {
         if (window)
             window->toggle_sidebar();
-    } else if (command_name == "toolbar"sv) {
-        toggle_appearance(&WebView::Appearance::hide_toolbar);
+    } else if (command_name == "layout"sv) {
+        auto layout = argument.bytes_as_string_view().trim_whitespace();
+        auto tab_settings = Application::settings().tab_settings();
+        if (layout == "top"sv) {
+            tab_settings.vim_layout = false;
+            tab_settings.vertical_tabs_enabled = false;
+        } else if (layout == "side"sv) {
+            tab_settings.vim_layout = false;
+            tab_settings.vertical_tabs_enabled = true;
+            tab_settings.everything_in_sidebar = false;
+        } else if (layout == "sidebar"sv) {
+            tab_settings.vim_layout = false;
+            tab_settings.vertical_tabs_enabled = true;
+            tab_settings.everything_in_sidebar = true;
+        } else if (layout == "vim"sv) {
+            tab_settings.vim_layout = true;
+            tab_settings.vertical_tabs_enabled = false;
+        } else {
+            open_command_line(QStringLiteral("layout "));
+            return true;
+        }
+        Application::settings().set_tab_settings(tab_settings);
     } else if (command_name == "statusbar"sv) {
         toggle_appearance(&WebView::Appearance::show_status_bar);
     } else if (command_name == "help"sv) {

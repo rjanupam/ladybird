@@ -352,9 +352,10 @@ public:
 
     WindowToolbar& toolbar() const { return *m_toolbar; }
     StatusBar& status_bar() const { return *m_status_bar; }
-    // With horizontal tabs, the settings may leave out the toolbar row, as the status bar's command line takes the place
-    // of its address field.
-    bool toolbar_is_hidden_by_settings() const;
+    // The vim layout leaves out the tab strip and the toolbar row: the status bar lists the tabs, and its command line
+    // takes the place of the address field.
+    void set_vim_layout(bool);
+    bool is_vim_layout() const { return m_vim_layout; }
     // The status bar and the toolbar follow the settings.
     void apply_status_bar_settings();
     BookmarksBar& bookmarks_bar() const { return m_bookmarks_bar->bar(); }
@@ -519,6 +520,7 @@ private:
     Array<NotificationBar*, 2> m_notification_bars {};
     QWidget* m_page_column { nullptr };
     StatusBar* m_status_bar { nullptr };
+    bool m_vim_layout { false };
     QWidget* m_toolbar_placeholder { nullptr };
     bool m_toolbar_follows_page_column { false };
     QWidget* m_tab_bar_row { nullptr };

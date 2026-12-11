@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/FindInPageWidget.h>
 #include <UI/Qt/Icon.h>
@@ -237,6 +238,10 @@ void FindInPageWidget::keyPressEvent(QKeyEvent* event)
             m_previous_button->click();
         else
             m_next_button->click();
+        // NB: With the vim keys, Return ends typing the search as in vim, so n and N step through the matches on the
+        //     page rather than type into the field. The bar stays open with the count of matches.
+        if (vim_keys_enabled())
+            m_content_view->setFocus();
         break;
     default:
         event->ignore();
