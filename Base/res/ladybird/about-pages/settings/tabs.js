@@ -35,6 +35,7 @@ const loadFeatures = features => {
 };
 
 const tabLayout = () => {
+    if (TAB_SETTINGS.vimLayout) return "vim";
     if (!TAB_SETTINGS.verticalTabsEnabled) return "horizontal";
     return TAB_SETTINGS.everythingInSidebar ? "sidebar" : "vertical";
 };
@@ -70,7 +71,8 @@ function saveTabSettings() {
 for (const input of tabLayoutInputs) {
     input.addEventListener("change", () => {
         if (!input.checked) return;
-        TAB_SETTINGS.verticalTabsEnabled = input.value !== "horizontal";
+        TAB_SETTINGS.vimLayout = input.value === "vim";
+        TAB_SETTINGS.verticalTabsEnabled = input.value === "vertical" || input.value === "sidebar";
         TAB_SETTINGS.everythingInSidebar = input.value === "sidebar";
         updateVerticalTabsDependentSettings();
         saveTabSettings();

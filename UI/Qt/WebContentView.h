@@ -190,6 +190,8 @@ public:
     Function<void()> on_close_web_compat_report_tab;
     // The view locked or unlocked the pointer, which the user is told of.
     Function<void()> on_pointer_lock_notice;
+    // Escape that the page passed on, which the browser may use before it stops a load with it. Returns whether it did.
+    Function<bool()> on_escape_passed_on;
     // The host of the page that has the pointer locked, empty for an opaque origin, while the view keeps it locked.
     Optional<QString> const& pointer_lock_host() const { return m_pointer_lock_host; }
     bool pointer_is_locked() const { return m_pointer_lock_host.has_value(); }

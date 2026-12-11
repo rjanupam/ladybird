@@ -1055,6 +1055,14 @@
                                     </span>
                                     <span class="tab-option-label">Everything in the sidebar</span>
                                 </label>
+                                <label class="tab-option choice-card">
+                                    <input type="radio" name="tab-layout" value="vim" />
+                                    <span class="tab-preview vim-preview" aria-hidden="true">
+                                        <span class="preview-main"></span>
+                                        <span class="preview-statusline"><b></b><i></i><i class="active"></i><i></i></span>
+                                    </span>
+                                    <span class="tab-option-label">Vim: just the page</span>
+                                </label>
                             </div>
                         </div>
                         <div class="card-group inline-container control-row">
@@ -1096,23 +1104,14 @@
                         </div>
                         <div class="card-group inline-container control-row">
                             <label for="show-status-bar">
-                                Show status bar
+                                Show status bar in every layout
                                 <p class="description">
                                     A slim bar below the page with the vim mode, the hovered link and the page's state.
-                                    Press : for its command line, or o to open a page from it.
+                                    The vim layout always shows it. Without it, : and o still open its command line
+                                    for a moment.
                                 </p>
                             </label>
                             <input id="show-status-bar" type="checkbox" switch />
-                        </div>
-                        <div class="card-group inline-container control-row" id="hide-toolbar-group">
-                            <label for="hide-toolbar">
-                                Hide the toolbar
-                                <p class="description">
-                                    The status bar's command line takes the place of the address field. Applies with
-                                    horizontal tabs.
-                                </p>
-                            </label>
-                            <input id="hide-toolbar" type="checkbox" switch />
                         </div>
                         <div class="card-group inline-container control-row" id="show-menu-bar-group">
                             <label for="show-menu-bar">Show system menu bar</label>

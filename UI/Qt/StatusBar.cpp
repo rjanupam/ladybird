@@ -11,6 +11,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Popover.h>
@@ -25,6 +26,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -48,7 +50,6 @@ static constexpr size_t MAX_HISTORY = 100;
 
 static constexpr int PANEL_RADIUS = 10;
 static constexpr int PANEL_PADDING = 4;
-static constexpr int PANEL_GAP = 6;
 static constexpr int PANEL_MAX_WIDTH = 860;
 static constexpr int PANEL_HEADER_HEIGHT = 22;
 static constexpr int PANEL_FOOTER_HEIGHT = 22;
@@ -146,8 +147,9 @@ static Vector<int> substring_positions(QString const& pattern, QString const& te
 
 // The panel
 
-// The list above the status bar, as a floating card: a header that says what is listed, the rows, and a footer with
-// the keys that work in it. It takes no focus, so the command line keeps the keys while it is clicked.
+// The list above the status bar, attached to it as a part of it: it stands on the bar at the window's leading edge, in
+// the bar's colors, with only its far top corner rounded. It holds a header that says what is listed, the rows, and a
+// footer with the keys that work in it. It takes no focus, so the command line keeps the keys while it is clicked.
 class CompletionPanel final : public QWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -162,7 +164,6 @@ public:
         setAttribute(Qt::WA_DontCreateNativeAncestors);
         setAttribute(Qt::WA_NativeWindow);
 #endif
-        cast_floating_shadow(*this, PANEL_RADIUS);
         hide();
     }
 
@@ -194,6 +195,12 @@ public:
         update();
     }
 
+    void set_spans_bar(bool spans_bar)
+    {
+        m_spans_bar = spans_bar;
+        update();
+    }
+
     int preferred_height() const
     {
         return 2 * PANEL_PADDING + (m_header.isEmpty() ? 0 : PANEL_HEADER_HEIGHT) + static_cast<int>(visible_row_count()) * PANEL_ROW_HEIGHT
@@ -207,11 +214,33 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
+        // NB: The panel meets the bar along its bottom edge, so only its top edge and its far edge are drawn, and only
+        //     the corner between them is rounded. Where it spans the whole bar, it has no far edge.
+        auto const& chrome = Theme::chrome(*this);
+        auto spans_bar = m_spans_bar;
+        QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, spans_bar ? 0.5 : -0.5, 0.5);
         QPainterPath card;
-        card.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), PANEL_RADIUS, PANEL_RADIUS);
-        painter.fillPath(card, panel.surface);
-        painter.setPen(QPen(panel.edge, 1));
-        painter.drawPath(card);
+        card.moveTo(bounds.bottomLeft());
+        card.lineTo(bounds.topLeft());
+        if (spans_bar) {
+            card.lineTo(bounds.topRight());
+        } else {
+            card.lineTo(bounds.right() - PANEL_RADIUS, bounds.top());
+            card.quadTo(bounds.topRight(), QPointF(bounds.right(), bounds.top() + PANEL_RADIUS));
+        }
+        card.lineTo(bounds.bottomRight());
+        painter.fillPath(card, chrome.toolbar);
+        QPainterPath edge;
+        edge.moveTo(bounds.topLeft());
+        if (spans_bar) {
+            edge.lineTo(bounds.topRight());
+        } else {
+            edge.lineTo(bounds.right() - PANEL_RADIUS, bounds.top());
+            edge.quadTo(bounds.topRight(), QPointF(bounds.right(), bounds.top() + PANEL_RADIUS));
+            edge.lineTo(bounds.bottomRight());
+        }
+        painter.setPen(QPen(chrome.divider, 1));
+        painter.drawPath(edge);
 
         int y = PANEL_PADDING;
         auto content_left = PANEL_PADDING;
@@ -404,9 +433,300 @@ private:
     bool m_selectable { true };
     bool m_titles_are_keys { false };
     bool m_has_icons { false };
+    bool m_spans_bar { false };
     Optional<size_t> m_selected;
     Optional<size_t> m_hovered;
     size_t m_first_visible { 0 };
+};
+
+// The tabs, in the vim layout
+
+static constexpr int TAB_MAX_TITLE_WIDTH = 150;
+static constexpr int TAB_PADDING = 8;
+static constexpr int TAB_GAP = 2;
+static constexpr int TAB_OVERFLOW_WIDTH = 30;
+
+// The accent, a little of it over the bar, so the current tab stands out without taking over the bar.
+static QColor current_tab_fill(Theme::ChromeColors const& chrome)
+{
+    auto accent = Theme::accent();
+    auto const& bar = chrome.toolbar;
+    auto mix = [](int bar_channel, int accent_channel) { return (bar_channel * 7 + accent_channel * 3) / 10; };
+    return QColor(mix(bar.red(), accent.red()), mix(bar.green(), accent.green()), mix(bar.blue(), accent.blue()));
+}
+
+// The window's tabs as tmux lists its windows: a number and a title each, with the current one raised. Where they don't
+// all fit, those nearest the current one show, and the count of the others stands at either end. A click selects a tab
+// and a middle click closes it. The wheel, or a click on a count, scrolls the list to the tabs out of sight, and the list
+// comes back to the current tab once another is selected.
+// NB: The wheel never switches tabs, as the bar lies right under the page, where a scroll of the page that goes a little
+//     too far would land.
+class StatusBarTabs final : public QWidget {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    StatusBarTabs(TabWidget& tab_widget, QWidget* parent)
+        : QWidget(parent)
+        , m_tab_widget(tab_widget)
+    {
+        // NB: The list is no place to move the window from, as the window would take its clicks for a drag.
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    }
+
+    void refresh()
+    {
+        // NB: Once another tab is selected, the list follows it again, however it was scrolled.
+        if (auto current = m_tab_widget.current_index(); current != m_followed_tab) {
+            m_followed_tab = current;
+            m_first_tab = {};
+        }
+        updateGeometry();
+        update();
+    }
+
+    virtual QSize sizeHint() const override
+    {
+        int width = 0;
+        for (int i = 0; i < m_tab_widget.count(); ++i)
+            width += natural_width(i) + TAB_GAP;
+        return { width, BAR_HEIGHT };
+    }
+
+    virtual QSize minimumSizeHint() const override
+    {
+        auto current = m_tab_widget.current_index();
+        return { current >= 0 ? min(natural_width(current), 120) : 0, BAR_HEIGHT };
+    }
+
+protected:
+    virtual void paintEvent(QPaintEvent*) override
+    {
+        auto const& chrome = Theme::chrome(*this);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+
+        auto layout = lay_out();
+        auto number_font = key_font(12);
+        number_font.setWeight(QFont::Bold);
+        auto tab_font = font();
+        // NB: The number and the title share a baseline, which centers the title's capitals in the bar. Centering each
+        //     in its own font's line box would leave them at different heights.
+        QFontMetricsF tab_metrics { tab_font };
+        auto cap_height = tab_metrics.capHeight() > 0 ? tab_metrics.capHeight() : tab_metrics.ascent() * 0.7;
+        auto baseline = qRound((height() + cap_height) / 2);
+
+        for (auto const& segment : layout.segments) {
+            auto* tab = m_tab_widget.tab(segment.index);
+            if (!tab)
+                continue;
+            auto is_current = segment.index == m_tab_widget.current_index();
+            // NB: The current tab is a block of the bar's whole height, as vim's tab line shows it.
+            auto rect = segment.rect;
+            if (is_current)
+                painter.fillRect(rect, current_tab_fill(chrome));
+
+            int x = rect.left() + TAB_PADDING;
+            auto number = QString::number(segment.index + 1);
+            painter.setFont(number_font);
+            painter.setPen(is_current ? chrome.text : chrome.muted);
+            auto number_width = QFontMetrics(number_font).horizontalAdvance(number);
+            painter.drawText(QPoint(x, baseline), number);
+            x += number_width + 5;
+
+            // NB: A tab that loads is marked by a dot, as its favicon would spin on the tab strip.
+            if (tab->is_loading()) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(Theme::accent());
+                painter.drawEllipse(QPointF(x + 2, baseline - (cap_height / 2)), 2.5, 2.5);
+                x += 9;
+            }
+
+            painter.setFont(tab_font);
+            painter.setPen(is_current ? chrome.text : chrome.muted);
+            auto title_width = rect.right() - TAB_PADDING - x + 1;
+            painter.drawText(QPoint(x, baseline), QFontMetrics(tab_font).elidedText(title_of(segment.index), Qt::ElideRight, title_width));
+        }
+
+        painter.setFont(key_font(11));
+        painter.setPen(chrome.muted);
+        if (layout.hidden_before > 0)
+            painter.drawText(QRect(0, 0, TAB_OVERFLOW_WIDTH, height()), Qt::AlignCenter, QStringLiteral("‹%1").arg(layout.hidden_before));
+        if (layout.hidden_after > 0)
+            painter.drawText(QRect(layout.end, 0, TAB_OVERFLOW_WIDTH, height()), Qt::AlignCenter, QStringLiteral("%1›").arg(layout.hidden_after));
+    }
+
+    virtual void mousePressEvent(QMouseEvent* event) override
+    {
+        auto* window = as_if<BrowserWindow>(this->window());
+        auto position = event->position().toPoint();
+
+        // A click on a count of the tabs out of sight scrolls them into sight, a list's width at a time.
+        auto layout = lay_out();
+        if (event->button() == Qt::LeftButton && !layout.segments.is_empty()) {
+            auto shown = static_cast<int>(layout.segments.size());
+            if (layout.hidden_before > 0 && position.x() < TAB_OVERFLOW_WIDTH) {
+                event->accept();
+                return scroll_to(layout.segments.first().index - shown);
+            }
+            if (layout.hidden_after > 0 && position.x() >= layout.end && position.x() < layout.end + TAB_OVERFLOW_WIDTH) {
+                event->accept();
+                return scroll_to(layout.segments.last().index + 1);
+            }
+        }
+
+        auto index = segment_at(position);
+        if (!window || !index.has_value()) {
+            event->ignore();
+            return;
+        }
+        event->accept();
+        if (event->button() == Qt::LeftButton)
+            window->activate_tab(*index);
+        else if (event->button() == Qt::MiddleButton)
+            window->request_to_close_tab(*index);
+    }
+
+    virtual void wheelEvent(QWheelEvent* event) override
+    {
+        event->accept();
+        auto layout = lay_out();
+        if (layout.segments.is_empty() || (layout.hidden_before == 0 && layout.hidden_after == 0))
+            return;
+
+        // NB: A wheel turned either way, or a touchpad swiped sideways, scrolls the list a tab at a time. Up and left go
+        //     back toward the first tab.
+        m_wheel_delta += event->angleDelta().x() != 0 ? event->angleDelta().x() : event->angleDelta().y();
+        auto steps = m_wheel_delta / 120;
+        if (steps == 0)
+            return;
+        m_wheel_delta -= steps * 120;
+        scroll_to(layout.segments.first().index - steps);
+    }
+
+private:
+    void scroll_to(int first_tab)
+    {
+        m_first_tab = clamp(first_tab, 0, max(0, m_tab_widget.count() - 1));
+        update();
+    }
+
+    struct Segment {
+        int index { 0 };
+        QRect rect;
+    };
+    struct Layout {
+        Vector<Segment> segments;
+        int hidden_before { 0 };
+        int hidden_after { 0 };
+        int end { 0 };
+    };
+
+    QString title_of(int index) const
+    {
+        auto* tab = m_tab_widget.tab(index);
+        if (!tab)
+            return {};
+        auto title = tab->title();
+        return title.isEmpty() ? QStringLiteral("New Tab") : title;
+    }
+
+    int natural_width(int index) const
+    {
+        auto* tab = m_tab_widget.tab(index);
+        auto number_font = key_font(12);
+        number_font.setWeight(QFont::Bold);
+        auto width = 2 * TAB_PADDING + QFontMetrics(number_font).horizontalAdvance(QString::number(index + 1)) + 5;
+        if (tab && tab->is_loading())
+            width += 9;
+        // NB: Text elides when it has exactly its own width, so it is given a little more.
+        return width + min(QFontMetrics(font()).horizontalAdvance(title_of(index)) + 2, TAB_MAX_TITLE_WIDTH);
+    }
+
+    // The tabs that fit, grown out from the current one, alternately after and before it.
+    Layout lay_out() const
+    {
+        Layout layout;
+        auto count = m_tab_widget.count();
+        auto current = m_tab_widget.current_index();
+        if (count == 0 || current < 0)
+            return layout;
+
+        Vector<int> widths;
+        int total = 0;
+        for (int i = 0; i < count; ++i) {
+            widths.append(natural_width(i));
+            total += widths.last() + TAB_GAP;
+        }
+
+        int first = 0;
+        int last = count - 1;
+        if (total > width() && m_first_tab.has_value()) {
+            // Scrolled by hand, the list starts at the tab scrolled to, and shows as many after it as fit. It doesn't
+            // start so late that room is left over at its end.
+            first = min(*m_first_tab, count - 1);
+            while (first > 0) {
+                int used = TAB_OVERFLOW_WIDTH;
+                for (int i = first - 1; i < count; ++i)
+                    used += widths[i] + TAB_GAP;
+                if (used > width())
+                    break;
+                --first;
+            }
+            int used = first > 0 ? TAB_OVERFLOW_WIDTH : 0;
+            last = first;
+            used += widths[first] + TAB_GAP;
+            while (last + 1 < count) {
+                auto room_for_count = last + 2 < count ? TAB_OVERFLOW_WIDTH : 0;
+                if (used + widths[last + 1] + TAB_GAP + room_for_count > width())
+                    break;
+                used += widths[++last] + TAB_GAP;
+            }
+        } else if (total > width()) {
+            first = current;
+            last = current;
+            int used = widths[current] + TAB_GAP;
+            auto room = width() - 2 * TAB_OVERFLOW_WIDTH;
+            bool grew = true;
+            while (grew) {
+                grew = false;
+                if (last + 1 < count && used + widths[last + 1] + TAB_GAP <= room) {
+                    used += widths[++last] + TAB_GAP;
+                    grew = true;
+                }
+                if (first > 0 && used + widths[first - 1] + TAB_GAP <= room) {
+                    used += widths[--first] + TAB_GAP;
+                    grew = true;
+                }
+            }
+        }
+
+        layout.hidden_before = first;
+        layout.hidden_after = count - 1 - last;
+        int x = layout.hidden_before > 0 ? TAB_OVERFLOW_WIDTH : 0;
+        for (int i = first; i <= last; ++i) {
+            // NB: The current tab keeps its whole width where it must squeeze, and the others give way.
+            auto segment_width = min(widths[i], max(0, width() - x - (layout.hidden_after > 0 ? TAB_OVERFLOW_WIDTH : 0)));
+            layout.segments.append({ i, QRect(x, 0, segment_width, height()) });
+            x += segment_width + TAB_GAP;
+        }
+        layout.end = x;
+        return layout;
+    }
+
+    Optional<int> segment_at(QPoint position) const
+    {
+        for (auto const& segment : lay_out().segments) {
+            if (segment.rect.contains(position))
+                return segment.index;
+        }
+        return {};
+    }
+
+    TabWidget& m_tab_widget;
+    // Where the list was scrolled to by hand, if it was, rather than following the current tab.
+    Optional<int> m_first_tab;
+    int m_followed_tab { -1 };
+    int m_wheel_delta { 0 };
 };
 
 // The bar
@@ -426,9 +746,10 @@ enum class Chip : u8 {
     PassNextKey,
     Hints,
     Command,
+    Search,
 };
 
-static constexpr Chip s_chips[] = { Chip::Normal, Chip::Insert, Chip::PassNextKey, Chip::Hints, Chip::Command };
+static constexpr Chip s_chips[] = { Chip::Normal, Chip::Insert, Chip::PassNextKey, Chip::Hints, Chip::Command, Chip::Search };
 
 static Chip chip_for_mode(WebView::VimKeysMode mode)
 {
@@ -459,6 +780,8 @@ static QString chip_text(Chip chip)
         return QStringLiteral("HINTS");
     case Chip::Command:
         return QStringLiteral("COMMAND");
+    case Chip::Search:
+        return QStringLiteral("SEARCH");
     }
     VERIFY_NOT_REACHED();
 }
@@ -478,6 +801,8 @@ static QColor chip_color(Chip chip, bool is_dark)
         return is_dark ? QColor(0xfa, 0xbd, 0x2f) : QColor(0xb5, 0x76, 0x14);
     case Chip::Command:
         return is_dark ? QColor(0x8e, 0xc0, 0x7c) : QColor(0x42, 0x7b, 0x58);
+    case Chip::Search:
+        return is_dark ? QColor(0xfe, 0x80, 0x19) : QColor(0xaf, 0x3a, 0x03);
     }
     VERIFY_NOT_REACHED();
 }
@@ -511,6 +836,8 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     read_vim_keys_setting();
     setObjectName("LadybirdStatusBar");
     setFixedHeight(BAR_HEIGHT);
+    // NB: Without a tab strip, as in the vim layout, the bar is where the window is moved from.
+    setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     setAttribute(Qt::WA_OpaquePaintEvent);
 
@@ -519,6 +846,7 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     layout->setSpacing(0);
 
     m_status_row = new QWidget(this);
+    m_status_row->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     auto* status_layout = new QHBoxLayout(m_status_row);
     status_layout->setContentsMargins(0, 0, BAR_HORIZONTAL_MARGIN, 0);
     status_layout->setSpacing(10);
@@ -529,16 +857,23 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     m_mode_label->setAutoFillBackground(true);
     status_layout->addWidget(m_mode_label);
 
+    m_tabs = new StatusBarTabs(m_tab_widget, m_status_row);
+    m_tabs->hide();
+    status_layout->addWidget(m_tabs);
+
     m_message_label = new ElidedLabel({}, Qt::ElideMiddle, m_status_row);
     m_message_label->setTextFormat(Qt::PlainText);
     m_message_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_message_label->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     status_layout->addWidget(m_message_label, 1);
 
     m_keys_label = make_label(m_status_row);
     m_loading_label = make_label(m_status_row);
     m_zoom_label = make_label(m_status_row);
+    m_find_label = make_label(m_status_row);
     m_tabs_label = make_label(m_status_row);
     status_layout->addWidget(m_keys_label);
+    status_layout->addWidget(m_find_label);
     status_layout->addWidget(m_loading_label);
     status_layout->addWidget(m_zoom_label);
     status_layout->addWidget(m_tabs_label);
@@ -566,6 +901,18 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     connect(m_command_line, &QLineEdit::textEdited, this, [this] {
         m_typed_text = m_command_line->text();
         m_history_index = {};
+        if (m_search_mode) {
+            // The page highlights the matches as the search is typed.
+            m_search_query = m_typed_text;
+            if (m_tab && m_tab->is_loaded()) {
+                if (m_search_query.isEmpty())
+                    m_tab->view().find_in_page_end();
+                else
+                    m_tab->view().find_in_page(utf16_string_from_qstring(m_search_query));
+            }
+            update_status();
+            return;
+        }
         update_completions();
     });
 
@@ -612,6 +959,7 @@ void StatusBar::set_tab(Tab* tab)
 
     if (m_command_line_open)
         close_command_line();
+    m_search_query = {};
 
     for (auto const& connection : m_tab_connections)
         disconnect(connection);
@@ -627,7 +975,12 @@ void StatusBar::set_tab(Tab* tab)
             update_key_hints();
         }));
         m_tab_connections.append(connect(current_tab, &Tab::loading_changed, this, update));
-        m_tab_connections.append(connect(current_tab, &Tab::url_changed, this, update));
+        m_tab_connections.append(connect(current_tab, &Tab::find_result_changed, this, update));
+        m_tab_connections.append(connect(current_tab, &Tab::url_changed, this, [this] {
+            // NB: A search is of the page it was made on.
+            m_search_query = {};
+            update_status();
+        }));
         m_tab_connections.append(connect(&m_tab->view().reset_zoom_action(), &QAction::changed, this, update));
     }
     update_status();
@@ -637,7 +990,9 @@ void StatusBar::set_tab(Tab* tab)
 void StatusBar::update_visibility(bool chrome_visible)
 {
     m_chrome_visible = chrome_visible;
-    auto show = chrome_visible && (Application::settings().appearance().show_status_bar || m_command_line_open);
+    auto show = chrome_visible && (Application::settings().appearance().show_status_bar || m_command_line_open || is_vim_layout());
+    // NB: The layout may have changed, which changes what the bar shows.
+    update_status();
     if (show == !isHidden())
         return;
     setVisible(show);
@@ -648,18 +1003,9 @@ void StatusBar::update_visibility(bool chrome_visible)
         m_tab->update_hover_label();
 }
 
-// NB: Settings::browsing_behavior() asks the WebView::Application, which only the Hub has, so the setting is read from
-//     the settings as they are saved.
 void StatusBar::read_vim_keys_setting()
 {
-    auto json = Application::settings().serialize_json();
-    if (!json.is_object())
-        return;
-    auto browsing_behavior = json.as_object().get_object("browsingBehavior"sv);
-    if (!browsing_behavior.has_value())
-        return;
-    if (auto enabled = browsing_behavior->get_bool("enableVimKeys"sv); enabled.has_value())
-        m_vim_keys_enabled = *enabled;
+    m_vim_keys_enabled = vim_keys_enabled();
 }
 
 void StatusBar::browsing_behavior_changed()
@@ -672,6 +1018,11 @@ void StatusBar::tabs_changed()
 {
     // NB: The tab bar counts the tab once the change is done.
     QTimer::singleShot(0, this, [this] { update_status(); });
+}
+
+bool StatusBar::is_vim_layout() const
+{
+    return m_tab_widget.is_vim_layout();
 }
 
 bool StatusBar::shows_hovered_links() const
@@ -727,6 +1078,15 @@ void StatusBar::update_status()
     m_message_label->setToolTip(m_message_label->text());
     m_message_label->update();
 
+    // The matches of a search made from the bar.
+    if (tab && !m_search_query.isEmpty() && tab->find_match_count().has_value()) {
+        auto total = *tab->find_match_count();
+        m_find_label->setText(total == 0 ? qformatted("/{}: no matches", m_search_query) : qformatted("/{}  {}/{}", m_search_query, tab->find_current_match() + 1, total));
+        m_find_label->show();
+    } else {
+        m_find_label->hide();
+    }
+
     m_loading_label->setText("Loading…");
     m_loading_label->setVisible(tab && tab->is_loading());
 
@@ -734,7 +1094,18 @@ void StatusBar::update_status()
     m_zoom_label->setText(zoom_action ? zoom_action->text() : QString {});
     m_zoom_label->setVisible(zoom_action && zoom_action->isVisible());
 
-    if (window) {
+    // In the vim layout, the bar lists the tabs, and the address goes to its far end.
+    auto vim_layout = is_vim_layout();
+    m_tabs->setVisible(vim_layout);
+    if (vim_layout) {
+        // NB: The address takes whatever room the tabs leave, so the tabs are given their room first, up to two thirds
+        //     of the bar.
+        m_tabs->setFixedWidth(min(m_tabs->sizeHint().width(), max(120, width() * 2 / 3)));
+        m_tabs->refresh();
+    }
+    m_message_label->setAlignment(Qt::AlignVCenter | (vim_layout ? Qt::AlignRight : Qt::AlignLeft));
+
+    if (window && !vim_layout) {
         auto index = window->tab_index(tab);
         m_tabs_label->setText(QStringLiteral("[%1/%2]").arg(index + 1).arg(window->tab_count()));
         m_tabs_label->setVisible(index >= 0);
@@ -765,8 +1136,9 @@ void StatusBar::update_style()
     chip_width += m_mode_label->contentsMargins().left() + m_mode_label->contentsMargins().right() + 2;
     m_mode_label->setFixedWidth(chip_width);
     m_prompt_label->setFixedWidth(chip_width);
-    set_chip(*m_prompt_label, Chip::Command);
+    set_chip(*m_prompt_label, m_search_mode ? Chip::Search : Chip::Command);
     m_keys_label->setFont(key_font(13));
+    m_find_label->setFont(key_font(13));
 
     for (auto* label : { m_loading_label, m_zoom_label, m_tabs_label }) {
         auto palette = label->palette();
@@ -776,6 +1148,7 @@ void StatusBar::update_style()
     auto keys_palette = m_keys_label->palette();
     keys_palette.setColor(QPalette::WindowText, Theme::accent());
     m_keys_label->setPalette(keys_palette);
+    m_find_label->setPalette(keys_palette);
 
     // The command line is part of the bar, rather than a field of its own on it.
     auto selection = Theme::address_field_text_selection(palette(), QPalette::Active);
@@ -792,12 +1165,24 @@ void StatusBar::update_style()
     m_panel->update();
 }
 
+// NB: In the vim layout, the bar is all there is of the chrome, so it offers the window's menu, which can change the
+//     layout back.
+void StatusBar::contextMenuEvent(QContextMenuEvent* event)
+{
+    if (auto* window = as_if<BrowserWindow>(this->window())) {
+        window->show_window_context_menu(event->globalPos());
+        event->accept();
+    }
+}
+
 void StatusBar::paintEvent(QPaintEvent*)
 {
     auto const& chrome = Theme::chrome(*this);
     QPainter painter(this);
     painter.fillRect(rect(), chrome.toolbar);
-    painter.fillRect(QRect(0, 0, width(), 1), chrome.divider);
+    // NB: Under the panel, the bar has no edge, so the two read as one.
+    auto edge_start = m_panel && m_panel->isVisible() ? m_panel->width() : 0;
+    painter.fillRect(QRect(edge_start, 0, width() - edge_start, 1), chrome.divider);
 }
 
 void StatusBar::changeEvent(QEvent* event)
@@ -810,6 +1195,8 @@ void StatusBar::changeEvent(QEvent* event)
 void StatusBar::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
+    if (is_vim_layout())
+        update_status();
     position_panel();
 }
 
@@ -853,6 +1240,28 @@ void StatusBar::open_command_line(QString const& text)
     update_completions();
 }
 
+bool StatusBar::clear_search()
+{
+    if (m_search_query.isEmpty())
+        return false;
+    m_search_query = {};
+    if (m_tab && m_tab->is_loaded())
+        m_tab->view().find_in_page_end();
+    update_status();
+    return true;
+}
+
+void StatusBar::open_search()
+{
+    m_search_mode = true;
+    m_search_query = {};
+    set_chip(*m_prompt_label, Chip::Search);
+    m_command_line->setPlaceholderText("Find in page   ·   Enter keeps it for n and N   ·   Esc clears it");
+    open_command_line({});
+    if (!m_command_line_open)
+        m_search_mode = false;
+}
+
 void StatusBar::close_command_line()
 {
     if (!m_command_line_open)
@@ -861,15 +1270,25 @@ void StatusBar::close_command_line()
     if (m_suggestion_provider)
         m_suggestion_provider->cancel();
     ++m_suggestion_query_id;
+
+    // NB: The page takes the focus back before the command line hides. Hiding the focused command line first would have
+    //     Qt hand the focus to the next widget in the window, such as the Ladybird button, where the vim keys don't
+    //     reach the page.
+    // NB: hasFocus() is false while the window is in the background, where the command line still holds the window's
+    //     focus and would keep it, hidden.
+    if (window()->focusWidget() == m_command_line && m_tab && m_tab->is_loaded())
+        m_tab->view().setFocus();
+
     hide_rows();
     m_command_row->hide();
     m_status_row->show();
-
-    auto had_focus = m_command_line->hasFocus();
     m_command_line->clear();
+    if (m_search_mode) {
+        m_search_mode = false;
+        set_chip(*m_prompt_label, Chip::Command);
+        m_command_line->setPlaceholderText("open, tabopen, tab, help… or an address");
+    }
     update_visibility(m_chrome_visible);
-    if (had_focus && m_tab && m_tab->is_loaded())
-        m_tab->view().setFocus();
     update_status();
 }
 
@@ -907,6 +1326,11 @@ bool StatusBar::eventFilter(QObject* watched, QEvent* event)
     auto selectable = m_panel_content == PanelContent::Completions && !m_rows.is_empty();
     switch (key_event->key()) {
     case Qt::Key_Escape:
+        if (m_search_mode) {
+            m_search_query = {};
+            if (m_tab && m_tab->is_loaded())
+                m_tab->view().find_in_page_end();
+        }
         close_command_line();
         return true;
     case Qt::Key_Return:
@@ -958,6 +1382,10 @@ static QStringList qstring_list(Vector<String> const& strings, size_t limit = 2)
 
 void StatusBar::update_completions()
 {
+    if (m_search_mode) {
+        hide_rows();
+        return;
+    }
     m_selected_row = {};
     ++m_suggestion_query_id;
     if (m_suggestion_provider)
@@ -1155,6 +1583,33 @@ void StatusBar::update_completions()
             TitlesAreKeys::Yes);
         return;
     }
+    case BrowserCommand::Argument::Layout: {
+        struct Choice {
+            QString name;
+            QString description;
+        };
+        Choice const choices[] = {
+            { QStringLiteral("vim"), QStringLiteral("Just the page, with the tabs in the status bar") },
+            { QStringLiteral("top"), QStringLiteral("Tabs on top, with the toolbar under them") },
+            { QStringLiteral("side"), QStringLiteral("Tabs down the side") },
+            { QStringLiteral("sidebar"), QStringLiteral("Everything in the sidebar") },
+        };
+        auto needle = argument.trimmed();
+        Vector<StatusBarRow> rows;
+        for (auto const& choice : choices) {
+            auto match = fuzzy_match(needle, choice.name);
+            if (!match.has_value())
+                continue;
+            StatusBarRow row;
+            row.title = choice.name;
+            row.title_matches = match->positions;
+            row.detail = choice.description;
+            row.text = command_text + ' ' + choice.name;
+            rows.append(AK::move(row));
+        }
+        show_rows(PanelContent::Completions, AK::move(rows), QStringLiteral("Layouts"), completion_footer());
+        return;
+    }
     case BrowserCommand::Argument::None:
     case BrowserCommand::Argument::Text:
         hide_rows();
@@ -1252,17 +1707,20 @@ void StatusBar::hide_rows()
     m_panel_content = PanelContent::None;
     m_panel->hide();
     set_suggestions_over_page(false);
+    update();
 }
 
 void StatusBar::position_panel()
 {
     if (!m_panel || m_panel_content == PanelContent::None)
         return;
+    // NB: The panel stands right on the bar, from the window's leading edge.
     auto top_left = mapTo(&m_tab_widget, QPoint(0, 0));
-    auto margin = 8;
-    auto panel_width = min(width() - 2 * margin, PANEL_MAX_WIDTH);
+    auto panel_width = min(width(), PANEL_MAX_WIDTH);
     auto panel_height = m_panel->preferred_height();
-    m_panel->setGeometry(top_left.x() + margin, top_left.y() - PANEL_GAP - panel_height, max(0, panel_width), panel_height);
+    m_panel->set_spans_bar(panel_width >= width());
+    m_panel->setGeometry(top_left.x(), top_left.y() - panel_height, max(0, panel_width), panel_height);
+    update();
 }
 
 void StatusBar::select_completion(int offset)
@@ -1309,6 +1767,12 @@ void StatusBar::step_through_history(int offset)
 
 void StatusBar::run_command_line()
 {
+    if (m_search_mode) {
+        // NB: The search stays, with its matches highlighted, for n and N to step through from the page.
+        close_command_line();
+        return;
+    }
+
     auto text = m_command_line->text().trimmed();
 
     Optional<WebView::OmniboxDestinationKind> destination_kind;

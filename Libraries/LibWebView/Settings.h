@@ -72,9 +72,8 @@ struct Appearance {
     bool show_home_button { false };
     bool show_menu_bar { false };
     // A slim bar under the page shows the vim mode, the hovered link and the page's state, and holds the command line.
-    bool show_status_bar { true };
-    // Without the toolbar row, the status bar's command line takes the place of the address field.
-    bool hide_toolbar { false };
+    // The vim layout always shows it. The other layouts show it only when asked to, so they stay as they are.
+    bool show_status_bar { false };
 #if defined(AK_OS_MACOS)
     bool always_show_scrollbars { false };
 #else
@@ -137,6 +136,9 @@ struct TabSettings {
     bool keep_spare_web_content_process { false };
     // Whether Ctrl+Tab goes to the tab used before the current one, rather than to the next tab of the tab strip.
     bool cycle_tabs_in_recently_used_order { true };
+    // The vim layout has no tab strip and no toolbar: the status bar under the page lists the tabs, and its command line
+    // takes the place of the address field. It overrides the vertical tabs.
+    bool vim_layout { false };
 };
 
 struct SearchEngineSettings {

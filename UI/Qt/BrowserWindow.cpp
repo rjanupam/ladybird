@@ -100,7 +100,9 @@ static constexpr int NATIVE_WINDOW_CONTROL_Y_OFFSET = NATIVE_MACOS_WINDOW_CONTRO
 // in the tab, or else the page.
 static QWidget& focus_widget_for_tab(Tab& tab)
 {
-    if (auto* location_edit = tab.location_edit_with_parked_editing())
+    // NB: The vim layout shows no address field, which would take the keys out of sight.
+    auto shows_location_edit = !tab.browser_window() || !tab.browser_window()->tab_widget().is_vim_layout();
+    if (auto* location_edit = tab.location_edit_with_parked_editing(); location_edit && shows_location_edit)
         return *location_edit;
     if (auto* tab_focus_widget = tab.focusWidget(); tab_focus_widget && tab.isAncestorOf(tab_focus_widget))
         return *tab_focus_widget;
@@ -749,10 +751,13 @@ enum class TabLayoutChoice : u8 {
     DownTheLeftSide,
     DownTheRightSide,
     InTheSidebar,
+    Vim,
 };
 
 static TabLayoutChoice tab_layout_choice(WebView::TabSettings const& tab_settings)
 {
+    if (tab_settings.vim_layout)
+        return TabLayoutChoice::Vim;
     if (!tab_settings.vertical_tabs_enabled)
         return TabLayoutChoice::AlongTheTop;
     if (tab_settings.everything_in_sidebar)
@@ -792,7 +797,8 @@ void BrowserWindow::initialize_window_context_menu()
         m_tab_layout_actions->addAction(action);
         QObject::connect(action, &QAction::triggered, this, [choice] {
             auto tab_settings = Application::settings().tab_settings();
-            tab_settings.vertical_tabs_enabled = choice != TabLayoutChoice::AlongTheTop;
+            tab_settings.vim_layout = choice == TabLayoutChoice::Vim;
+            tab_settings.vertical_tabs_enabled = choice != TabLayoutChoice::AlongTheTop && choice != TabLayoutChoice::Vim;
             tab_settings.everything_in_sidebar = choice == TabLayoutChoice::InTheSidebar;
             if (choice == TabLayoutChoice::DownTheLeftSide)
                 tab_settings.vertical_tabs_position = WebView::VerticalTabsPosition::Left;
@@ -805,6 +811,7 @@ void BrowserWindow::initialize_window_context_menu()
     add_tab_layout("Down the &Left Side", TabLayoutChoice::DownTheLeftSide);
     add_tab_layout("Down the &Right Side", TabLayoutChoice::DownTheRightSide);
     add_tab_layout("In the &Sidebar", TabLayoutChoice::InTheSidebar);
+    add_tab_layout("&Vim: Just the Page", TabLayoutChoice::Vim);
 }
 
 void BrowserWindow::show_window_context_menu(QPoint global_position)
@@ -834,7 +841,9 @@ void BrowserWindow::update_tabs_display()
         update();
     }
 
-    m_tabs_container->set_vertical_tabs_enabled(settings.vertical_tabs_enabled);
+    // NB: The vim layout has no sidebar, whatever the vertical tabs' own setting says.
+    m_tabs_container->set_vim_layout(settings.vim_layout);
+    m_tabs_container->set_vertical_tabs_enabled(settings.vertical_tabs_enabled && !settings.vim_layout);
     m_tabs_container->set_vertical_tabs_expanded(m_sidebar_expanded);
     m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
     m_tabs_container->set_vertical_tabs_position(position);
@@ -1814,6 +1823,7 @@ void BrowserWindow::update_window_title(QString const& title)
 
 void BrowserWindow::tab_title_changed(int index, QString const& title)
 {
+    m_tabs_container->status_bar().tabs_changed();
     m_tabs_container->set_tab_text(index, title);
     m_tabs_container->set_tab_tooltip(index, title);
 

@@ -40,7 +40,6 @@ static constexpr auto SHOW_SIDEBAR_BUTTON_KEY = "showSidebarButton"sv;
 static constexpr auto SHOW_HOME_BUTTON_KEY = "showHomeButton"sv;
 static constexpr auto SHOW_MENU_BAR_KEY = "showMenuBar"sv;
 static constexpr auto SHOW_STATUS_BAR_KEY = "showStatusBar"sv;
-static constexpr auto HIDE_TOOLBAR_KEY = "hideToolbar"sv;
 static constexpr auto ALWAYS_SHOW_SCROLLBARS_KEY = "alwaysShowScrollbars"sv;
 static constexpr auto SHOW_BOOKMARKS_BAR_KEY = "showBookmarksBar"sv;
 static constexpr auto INTERFACE_THEME_KEY = "interfaceTheme"sv;
@@ -73,6 +72,7 @@ static constexpr auto VERTICAL_TABS_EXPANDED_WIDTH_KEY = "verticalTabsExpandedWi
 static constexpr auto EVERYTHING_IN_SIDEBAR_KEY = "everythingInSidebar"sv;
 static constexpr auto DISCARD_HIDDEN_TABS_AFTER_MINUTES_KEY = "discardHiddenTabsAfterMinutes"sv;
 static constexpr auto CYCLE_TABS_IN_RECENTLY_USED_ORDER_KEY = "cycleTabsInRecentlyUsedOrder"sv;
+static constexpr auto VIM_LAYOUT_KEY = "vimLayout"sv;
 static constexpr auto TAB_PROCESSES_KEY = "tabProcesses"sv;
 static constexpr auto KEEP_SPARE_WEB_CONTENT_PROCESS_KEY = "keepSpareWebContentProcess"sv;
 
@@ -934,7 +934,6 @@ JsonValue Settings::serialize_json() const
     appearance.set(SHOW_HOME_BUTTON_KEY, m_appearance.show_home_button);
     appearance.set(SHOW_MENU_BAR_KEY, m_appearance.show_menu_bar);
     appearance.set(SHOW_STATUS_BAR_KEY, m_appearance.show_status_bar);
-    appearance.set(HIDE_TOOLBAR_KEY, m_appearance.hide_toolbar);
     appearance.set(ALWAYS_SHOW_SCROLLBARS_KEY, m_appearance.always_show_scrollbars);
     appearance.set(SHOW_BOOKMARKS_BAR_KEY, show_bookmarks_bar_to_string(m_appearance.show_bookmarks_bar));
     appearance.set(INTERFACE_THEME_KEY, theme_preference_to_string(m_appearance.interface_theme));
@@ -971,6 +970,7 @@ JsonValue Settings::serialize_json() const
     tab_settings.set(TAB_PROCESSES_KEY, tab_processes_to_string(m_tab_settings.tab_processes));
     tab_settings.set(KEEP_SPARE_WEB_CONTENT_PROCESS_KEY, m_tab_settings.keep_spare_web_content_process);
     tab_settings.set(CYCLE_TABS_IN_RECENTLY_USED_ORDER_KEY, m_tab_settings.cycle_tabs_in_recently_used_order);
+    tab_settings.set(VIM_LAYOUT_KEY, m_tab_settings.vim_layout);
     settings.set(TAB_SETTINGS_KEY, move(tab_settings));
 
     JsonObject browsing_behavior;
@@ -1273,8 +1273,6 @@ Appearance Settings::parse_appearance(JsonValue const& settings)
         appearance.show_menu_bar = *show_menu_bar;
     if (auto show_status_bar = settings.as_object().get_bool(SHOW_STATUS_BAR_KEY); show_status_bar.has_value())
         appearance.show_status_bar = *show_status_bar;
-    if (auto hide_toolbar = settings.as_object().get_bool(HIDE_TOOLBAR_KEY); hide_toolbar.has_value())
-        appearance.hide_toolbar = *hide_toolbar;
     if (auto always_show_scrollbars = settings.as_object().get_bool(ALWAYS_SHOW_SCROLLBARS_KEY); always_show_scrollbars.has_value())
         appearance.always_show_scrollbars = *always_show_scrollbars;
 
@@ -1528,6 +1526,8 @@ TabSettings Settings::parse_tab_settings(JsonValue const& settings)
         tab_settings.keep_spare_web_content_process = *keep_spare_web_content_process;
     if (auto cycle = settings.as_object().get_bool(CYCLE_TABS_IN_RECENTLY_USED_ORDER_KEY); cycle.has_value())
         tab_settings.cycle_tabs_in_recently_used_order = *cycle;
+    if (auto vim_layout = settings.as_object().get_bool(VIM_LAYOUT_KEY); vim_layout.has_value())
+        tab_settings.vim_layout = *vim_layout;
 
     return tab_settings;
 }

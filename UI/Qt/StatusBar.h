@@ -28,6 +28,7 @@ namespace Ladybird {
 
 class CompletionPanel;
 class ElidedLabel;
+class StatusBarTabs;
 class SuggestionProvider;
 class Tab;
 class TabWidget;
@@ -75,6 +76,13 @@ public:
     void close_command_line();
     bool is_command_line_open() const { return m_command_line_open; }
 
+    // In the vim layout, / finds in the page from the bar, as vim's / does, rather than from the find bar.
+    void open_search();
+    // Whether a search made from the bar is in effect, which n and N step through.
+    bool has_search() const { return !m_search_query.isEmpty(); }
+    // Ends the search, and its highlights. Returns whether there was one.
+    bool clear_search();
+
     // Whether the bar shows the link under the pointer, so the page need not.
     bool shows_hovered_links() const;
 
@@ -83,6 +91,7 @@ public:
 
 protected:
     virtual void paintEvent(QPaintEvent*) override;
+    virtual void contextMenuEvent(QContextMenuEvent*) override;
     virtual void changeEvent(QEvent*) override;
     virtual void resizeEvent(QResizeEvent*) override;
     virtual void moveEvent(QMoveEvent*) override;
@@ -100,6 +109,7 @@ private:
 
     void update_status();
     void update_style();
+    bool is_vim_layout() const;
     void update_completions();
     void update_key_hints();
     void show_key_hints();
@@ -124,16 +134,20 @@ private:
 
     QWidget* m_status_row { nullptr };
     QLabel* m_mode_label { nullptr };
+    StatusBarTabs* m_tabs { nullptr };
     ElidedLabel* m_message_label { nullptr };
     QLabel* m_keys_label { nullptr };
     QLabel* m_loading_label { nullptr };
     QLabel* m_zoom_label { nullptr };
+    QLabel* m_find_label { nullptr };
     QLabel* m_tabs_label { nullptr };
 
     QWidget* m_command_row { nullptr };
     QLabel* m_prompt_label { nullptr };
     QLineEdit* m_command_line { nullptr };
     bool m_command_line_open { false };
+    bool m_search_mode { false };
+    QString m_search_query;
 
     CompletionPanel* m_panel { nullptr };
     PanelContent m_panel_content { PanelContent::None };
