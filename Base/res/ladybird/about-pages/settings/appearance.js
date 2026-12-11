@@ -3,7 +3,6 @@ const showSidebarButton = document.querySelector("#show-sidebar-button");
 const showHomeButton = document.querySelector("#show-home-button");
 const showMenuBar = document.querySelector("#show-menu-bar");
 const showStatusBar = document.querySelector("#show-status-bar");
-const hideToolbar = document.querySelector("#hide-toolbar");
 const alwaysShowScrollbars = document.querySelector("#always-show-scrollbars");
 const showMenuBarGroup = document.querySelector("#show-menu-bar-group");
 const windowDecorations = document.querySelector("#use-client-side-window-decorations");
@@ -48,9 +47,7 @@ const loadSettings = settings => {
     showSidebarButton.checked = !!APPEARANCE.showSidebarButton;
     showHomeButton.checked = !!APPEARANCE.showHomeButton;
     showMenuBar.checked = !!APPEARANCE.showMenuBar;
-    showStatusBar.checked = APPEARANCE.showStatusBar ?? true;
-    hideToolbar.checked = !!APPEARANCE.hideToolbar;
-    hideToolbar.disabled = !showStatusBar.checked;
+    showStatusBar.checked = !!APPEARANCE.showStatusBar;
     alwaysShowScrollbars.checked = !!APPEARANCE.alwaysShowScrollbars;
     showBookmarksBar.value = APPEARANCE.showBookmarksBar || "never";
     setSegmentedValue(interfaceTheme, APPEARANCE.interfaceTheme || "system");
@@ -84,12 +81,6 @@ showMenuBar.addEventListener("change", () => {
 
 showStatusBar.addEventListener("change", () => {
     APPEARANCE.showStatusBar = showStatusBar.checked;
-    hideToolbar.disabled = !showStatusBar.checked;
-    saveAppearance();
-});
-
-hideToolbar.addEventListener("change", () => {
-    APPEARANCE.hideToolbar = hideToolbar.checked;
     saveAppearance();
 });
 

@@ -68,7 +68,6 @@ pub struct Appearance {
     pub show_home_button: bool,
     pub show_menu_bar: bool,
     pub show_status_bar: bool,
-    pub hide_toolbar: bool,
     pub always_show_scrollbars: bool,
     pub show_bookmarks_bar: ShowBookmarksBar,
     pub interface_theme: ThemePreference,
@@ -84,7 +83,6 @@ impl Default for Appearance {
             show_home_button: false,
             show_menu_bar: false,
             show_status_bar: false,
-            hide_toolbar: false,
             always_show_scrollbars: cfg!(not(target_os = "macos")),
             show_bookmarks_bar: ShowBookmarksBar::Never,
             interface_theme: ThemePreference::System,
@@ -165,6 +163,7 @@ pub struct TabSettings {
     pub tab_processes: TabProcesses,
     pub keep_spare_web_content_process: bool,
     pub cycle_tabs_in_recently_used_order: bool,
+    pub vim_layout: bool,
 }
 
 impl Default for TabSettings {
@@ -182,6 +181,7 @@ impl Default for TabSettings {
             tab_processes: TabProcesses::PerOrigin,
             keep_spare_web_content_process: false,
             cycle_tabs_in_recently_used_order: true,
+            vim_layout: false,
         }
     }
 }

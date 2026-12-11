@@ -36,6 +36,8 @@ struct BrowserCommand {
         Text,
         // A key binding, for help.
         Binding,
+        // One of the window's layouts.
+        Layout,
     };
     Argument argument { Argument::None };
     // Whether the command line lists it. Some commands are only for the vim keys.
@@ -49,6 +51,9 @@ BrowserCommand const* find_browser_command(StringView name);
 // Runs the command on the tab, which is the current tab of its window. Returns false for a command it doesn't know.
 // A location chosen from the command line's completions says whether it is an address or a search.
 bool run_browser_command(Tab&, StringView name, String const& argument, u32 count, Optional<WebView::OmniboxDestinationKind> = {});
+
+// Whether the vim keys are on in Settings.
+bool vim_keys_enabled();
 
 // The vim keys' config, from the defaults and the vimrc.
 WebView::VimConfig const& current_vim_config();

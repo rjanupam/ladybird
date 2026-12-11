@@ -151,7 +151,6 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
         .show_home_button = values.appearance.show_home_button,
         .show_menu_bar = values.appearance.show_menu_bar,
         .show_status_bar = values.appearance.show_status_bar,
-        .hide_toolbar = values.appearance.hide_toolbar,
         .always_show_scrollbars = values.appearance.always_show_scrollbars,
         .show_bookmarks_bar = static_cast<ShowBookmarksBar>(values.appearance.show_bookmarks_bar),
         .interface_theme = static_cast<ThemePreference>(values.appearance.interface_theme),
@@ -171,6 +170,7 @@ void Settings::take_values(FFI::SettingsValues const& values, FFI::SettingsChang
         .tab_processes = static_cast<TabProcesses>(values.tabs.tab_processes),
         .keep_spare_web_content_process = values.tabs.keep_spare_web_content_process,
         .cycle_tabs_in_recently_used_order = values.tabs.cycle_tabs_in_recently_used_order,
+        .vim_layout = values.tabs.vim_layout,
     };
     m_window_settings = {
         .position = values.window.has_position ? Gfx::IntPoint { values.window.x, values.window.y } : Optional<Gfx::IntPoint> {},
@@ -333,7 +333,6 @@ void Settings::set_appearance(Appearance const& appearance)
                                          .show_home_button = appearance.show_home_button,
                                          .show_menu_bar = appearance.show_menu_bar,
                                          .show_status_bar = appearance.show_status_bar,
-                                         .hide_toolbar = appearance.hide_toolbar,
                                          .always_show_scrollbars = appearance.always_show_scrollbars,
                                          .show_bookmarks_bar = static_cast<FFI::ShowBookmarksBar>(appearance.show_bookmarks_bar),
                                          .interface_theme = static_cast<FFI::ThemePreference>(appearance.interface_theme),
@@ -359,6 +358,7 @@ void Settings::set_tab_settings(TabSettings const& tabs)
                                    .tab_processes = static_cast<FFI::TabProcesses>(tabs.tab_processes),
                                    .keep_spare_web_content_process = tabs.keep_spare_web_content_process,
                                    .cycle_tabs_in_recently_used_order = tabs.cycle_tabs_in_recently_used_order,
+                                   .vim_layout = tabs.vim_layout,
                                } } });
 }
 

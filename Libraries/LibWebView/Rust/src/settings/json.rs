@@ -189,7 +189,6 @@ impl Appearance {
         set(&mut appearance.show_home_button, json.bool("showHomeButton"));
         set(&mut appearance.show_menu_bar, json.bool("showMenuBar"));
         set(&mut appearance.show_status_bar, json.bool("showStatusBar"));
-        set(&mut appearance.hide_toolbar, json.bool("hideToolbar"));
         set(
             &mut appearance.always_show_scrollbars,
             json.bool("alwaysShowScrollbars"),
@@ -208,7 +207,6 @@ impl Appearance {
             "showHomeButton": self.show_home_button,
             "showMenuBar": self.show_menu_bar,
             "showStatusBar": self.show_status_bar,
-            "hideToolbar": self.hide_toolbar,
             "alwaysShowScrollbars": self.always_show_scrollbars,
             "showBookmarksBar": self.show_bookmarks_bar.name(),
             "interfaceTheme": self.interface_theme.name(),
@@ -254,6 +252,7 @@ impl TabSettings {
             &mut tabs.cycle_tabs_in_recently_used_order,
             json.bool("cycleTabsInRecentlyUsedOrder"),
         );
+        set(&mut tabs.vim_layout, json.bool("vimLayout"));
         tabs
     }
 
@@ -269,6 +268,7 @@ impl TabSettings {
             "tabProcesses": self.tab_processes.name(),
             "keepSpareWebContentProcess": self.keep_spare_web_content_process,
             "cycleTabsInRecentlyUsedOrder": self.cycle_tabs_in_recently_used_order,
+            "vimLayout": self.vim_layout,
         });
         for (key, width) in [
             ("verticalTabsExpandedWidth", self.vertical_tabs_expanded_width),
