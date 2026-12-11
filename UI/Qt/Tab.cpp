@@ -36,6 +36,7 @@
 #include <UI/Qt/PagePrompts.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/SiteSettingsPopover.h>
+#include <UI/Qt/StatusBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SuggestionProvider.h>
 #include <UI/Qt/SystemAppearance.h>
@@ -320,10 +321,14 @@ void Tab::initialize(Optional<u64> hub_view_id)
         if (!run_browser_command(*this, command, argument, count))
             warnln("vimrc: unknown command '{}'", command);
     };
+    view().on_vim_status_change = [this](WebView::VimKeysMode mode, u32 count, String const& keys) {
+        set_vim_status(mode, count, qstring_from_ak_string(keys));
+    };
 
     view().on_link_hover = [this](auto const& url) {
         m_hover_text = qstring_from_ak_string(url.to_byte_string());
         update_hover_label();
+        emit hovered_link_changed();
     };
 
     view().on_link_unhover = [this]() {
@@ -685,6 +690,13 @@ void Tab::focus_location_editor(FocusRingTransition focus_ring_transition)
     if (!is_loaded())
         return;
 
+    // NB: Without the toolbar, the status bar's command line stands in for the address field.
+    if (m_window && m_window->tab_widget().toolbar_is_hidden_by_settings()) {
+        auto current_url = url_is_hidden() ? QString {} : qstring_from_ak_string(url().serialize());
+        m_window->tab_widget().status_bar().open_command_line(QStringLiteral("open ") + current_url);
+        return;
+    }
+
 #if defined(AK_OS_MACOS)
     make_appkit_window_first_responder(*m_location_edit);
 #endif
@@ -729,6 +741,21 @@ void Tab::navigate(URL::URL const& url)
 void Tab::load_html(StringView html)
 {
     view().load_html(html);
+}
+
+void Tab::open_user_input(String input, Optional<URL::URL> fallback_url, WebView::OmniboxDestinationKind destination_kind)
+{
+    location_edit_return_pressed(AK::move(input), AK::move(fallback_url), destination_kind);
+}
+
+void Tab::set_vim_status(WebView::VimKeysMode mode, u32 count, QString keys)
+{
+    if (m_vim_mode == mode && m_vim_count == count && m_vim_keys == keys)
+        return;
+    m_vim_mode = mode;
+    m_vim_count = count;
+    m_vim_keys = AK::move(keys);
+    emit vim_status_changed();
 }
 
 void Tab::location_edit_return_pressed(String input, Optional<URL::URL> fallback_url, WebView::OmniboxDestinationKind destination_kind)
@@ -958,6 +985,15 @@ void Tab::update_hover_label()
 {
     if (m_hover_text.isEmpty())
         return;
+    // NB: The status bar shows the link instead, where it doesn't cover the page.
+    if (m_window && m_window->tab_widget().status_bar().shows_hovered_links()) {
+        if (m_hover_text_is_over_page) {
+            m_view->hide_image_over_page();
+            m_hover_text_is_over_page = false;
+        }
+        m_hover_label->hide();
+        return;
+    }
     m_hover_text_is_on_right = hover_text_belongs_on_right(m_view->mapFromGlobal(QCursor::pos()));
     auto text = QFontMetrics(m_hover_label->font()).elidedText(m_hover_text, Qt::ElideRight, width() / 2 - 10);
 
@@ -989,7 +1025,10 @@ void Tab::update_hover_label()
 
 void Tab::hide_hover_label()
 {
+    auto had_hover_text = !m_hover_text.isEmpty();
     m_hover_text = {};
+    if (had_hover_text)
+        emit hovered_link_changed();
     if (m_hover_text_is_over_page) {
         m_view->hide_image_over_page();
         m_hover_text_is_over_page = false;

@@ -1,0 +1,133 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Optional.h>
+#include <AK/OwnPtr.h>
+#include <AK/Vector.h>
+#include <AK/kmalloc.h>
+#include <LibWebView/OmniboxEngagement.h>
+#include <LibWebView/Settings.h>
+
+#include <QList>
+#include <QPointer>
+#include <QString>
+#include <QWidget>
+
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QTimer;
+
+namespace Ladybird {
+
+class ElidedLabel;
+class SuggestionProvider;
+class Tab;
+class TabWidget;
+
+// A slim bar under the page, in the manner of vim's status line. It shows the vim mode of the current tab's page, the
+// keys typed toward a command, the hovered link or the page's address, and whether the page loads, its zoom and its
+// place among the tabs. It also holds a command line for the browser's commands, opened with ":" or "o", whose
+// completions are listed above it.
+class StatusBar final
+    : public QWidget
+    , public WebView::SettingsObserver {
+    Q_OBJECT
+
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    StatusBar(TabWidget&, QWidget* parent);
+    virtual ~StatusBar() override;
+
+    void set_tab(Tab*);
+    // The bar shows while the settings ask for it and the window's chrome shows, which it doesn't in full screen. It also
+    // shows while its command line is open.
+    void update_visibility(bool chrome_visible);
+    // A tab came or went, which changes the current tab's place among them.
+    void tabs_changed();
+
+    // Opens the command line with the text, as ":" does with none.
+    void open_command_line(QString const& text);
+    void close_command_line();
+    bool is_command_line_open() const { return m_command_line_open; }
+
+    // Whether the bar shows the link under the pointer, so the page need not.
+    bool shows_hovered_links() const;
+
+    // A note shown in place of the address for a moment, such as an unknown command.
+    void show_message(QString const&);
+
+protected:
+    virtual void paintEvent(QPaintEvent*) override;
+    virtual void changeEvent(QEvent*) override;
+    virtual void resizeEvent(QResizeEvent*) override;
+    virtual void moveEvent(QMoveEvent*) override;
+    virtual bool eventFilter(QObject*, QEvent*) override;
+
+private:
+    virtual void browsing_behavior_changed() override;
+    void read_vim_keys_setting();
+
+    struct Completion {
+        QString title;
+        QString detail;
+        // The command line's text once the completion is chosen.
+        QString text;
+        // For a location, where it goes.
+        Optional<WebView::OmniboxDestinationKind> destination_kind;
+    };
+
+    void update_status();
+    void update_style();
+    void update_completions();
+    void show_completions(Vector<Completion>);
+    void hide_completions();
+    void position_completions();
+    void select_completion(int offset);
+    void step_through_history(int offset);
+    void run_command_line();
+    void set_suggestions_over_page(bool);
+
+    TabWidget& m_tab_widget;
+    QPointer<Tab> m_tab;
+    QList<QMetaObject::Connection> m_tab_connections;
+    bool m_chrome_visible { true };
+    bool m_vim_keys_enabled { true };
+
+    QWidget* m_status_row { nullptr };
+    QLabel* m_mode_label { nullptr };
+    ElidedLabel* m_message_label { nullptr };
+    QLabel* m_keys_label { nullptr };
+    QLabel* m_loading_label { nullptr };
+    QLabel* m_zoom_label { nullptr };
+    QLabel* m_tabs_label { nullptr };
+
+    QWidget* m_command_row { nullptr };
+    QLabel* m_prompt_label { nullptr };
+    QLineEdit* m_command_line { nullptr };
+    bool m_command_line_open { false };
+
+    QListWidget* m_completion_list { nullptr };
+    Vector<Completion> m_completions;
+    Optional<size_t> m_selected_completion;
+    // The text as the user typed it, which stepping back past the first completion returns to.
+    QString m_typed_text;
+
+    OwnPtr<SuggestionProvider> m_suggestion_provider;
+    u64 m_suggestion_query_id { 0 };
+
+    Vector<QString> m_history;
+    Optional<size_t> m_history_index;
+
+    QString m_message;
+    QTimer* m_message_timer { nullptr };
+    QPointer<Tab> m_tab_with_suggestions_over_page;
+};
+
+}

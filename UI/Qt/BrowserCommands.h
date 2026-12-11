@@ -6,18 +6,19 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/Span.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
-#include <AK/Types.h>
+#include <LibURL/URL.h>
+#include <LibWebView/OmniboxEngagement.h>
 
 namespace Ladybird {
 
 class Tab;
 
-// The browser's commands, which the vim keys run, and which the command line runs and lists. Each has a name for the
-// command line, a few shorter names, and the names the vimrc knows it by, which are Vimium's where Vimium has the
-// command.
+// The browser's commands, which the vim keys and the status bar's command line run. Each has a name for the command
+// line, a few shorter names, and the names the vimrc knows it by, which are Vimium's where Vimium has the command.
 struct BrowserCommand {
     StringView name;
     // Other names for the command line, such as "o" for "open".
@@ -42,6 +43,15 @@ ReadonlySpan<BrowserCommand> browser_commands();
 BrowserCommand const* find_browser_command(StringView name);
 
 // Runs the command on the tab, which is the current tab of its window. Returns false for a command it doesn't know.
-bool run_browser_command(Tab&, StringView name, String const& argument, u32 count);
+// A location chosen from the command line's completions says whether it is an address or a search.
+bool run_browser_command(Tab&, StringView name, String const& argument, u32 count, Optional<WebView::OmniboxDestinationKind> = {});
+
+// Where text typed for "open" goes: an address, or a search with the search engine.
+struct ResolvedLocation {
+    String input;
+    Optional<URL::URL> url;
+    WebView::OmniboxDestinationKind destination_kind { WebView::OmniboxDestinationKind::URL };
+};
+ResolvedLocation resolve_location(String input, Optional<WebView::OmniboxDestinationKind> = {});
 
 }

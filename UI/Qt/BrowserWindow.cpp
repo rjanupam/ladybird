@@ -39,6 +39,7 @@
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
+#include <UI/Qt/StatusBar.h>
 #include <UI/Qt/TabBar.h>
 #include <UI/Qt/TabCycler.h>
 #include <UI/Qt/Theme.h>
@@ -1319,6 +1320,7 @@ void BrowserWindow::set_current_tab(Tab* tab)
 
     if (m_current_tab && m_tab_cycler)
         m_tab_cycler->tab_activated(*m_current_tab);
+    m_tabs_container->status_bar().set_tab(m_current_tab);
 
     if (m_current_tab) {
         m_current_tab->clear_attention();
@@ -2535,6 +2537,7 @@ void BrowserWindow::appearance_changed()
     update_menu_bar_visibility();
     m_tabs_container->update_toolbar_button_visibility();
     m_tabs_container->update_bookmarks_bar_visibility();
+    m_tabs_container->apply_status_bar_settings();
 
     for_each_tab([](Tab& tab) {
         tab.view().update_palette();

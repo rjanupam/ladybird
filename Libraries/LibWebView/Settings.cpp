@@ -39,6 +39,8 @@ static constexpr auto SHOW_ALL_TABS_BUTTON_KEY = "showAllTabsButton"sv;
 static constexpr auto SHOW_SIDEBAR_BUTTON_KEY = "showSidebarButton"sv;
 static constexpr auto SHOW_HOME_BUTTON_KEY = "showHomeButton"sv;
 static constexpr auto SHOW_MENU_BAR_KEY = "showMenuBar"sv;
+static constexpr auto SHOW_STATUS_BAR_KEY = "showStatusBar"sv;
+static constexpr auto HIDE_TOOLBAR_KEY = "hideToolbar"sv;
 static constexpr auto ALWAYS_SHOW_SCROLLBARS_KEY = "alwaysShowScrollbars"sv;
 static constexpr auto SHOW_BOOKMARKS_BAR_KEY = "showBookmarksBar"sv;
 static constexpr auto INTERFACE_THEME_KEY = "interfaceTheme"sv;
@@ -911,6 +913,8 @@ JsonValue Settings::serialize_json() const
     appearance.set(SHOW_SIDEBAR_BUTTON_KEY, m_appearance.show_sidebar_button);
     appearance.set(SHOW_HOME_BUTTON_KEY, m_appearance.show_home_button);
     appearance.set(SHOW_MENU_BAR_KEY, m_appearance.show_menu_bar);
+    appearance.set(SHOW_STATUS_BAR_KEY, m_appearance.show_status_bar);
+    appearance.set(HIDE_TOOLBAR_KEY, m_appearance.hide_toolbar);
     appearance.set(ALWAYS_SHOW_SCROLLBARS_KEY, m_appearance.always_show_scrollbars);
     appearance.set(SHOW_BOOKMARKS_BAR_KEY, show_bookmarks_bar_to_string(m_appearance.show_bookmarks_bar));
     appearance.set(INTERFACE_THEME_KEY, theme_preference_to_string(m_appearance.interface_theme));
@@ -1244,6 +1248,10 @@ Appearance Settings::parse_appearance(JsonValue const& settings)
         appearance.show_home_button = *show_home_button;
     if (auto show_menu_bar = settings.as_object().get_bool(SHOW_MENU_BAR_KEY); show_menu_bar.has_value())
         appearance.show_menu_bar = *show_menu_bar;
+    if (auto show_status_bar = settings.as_object().get_bool(SHOW_STATUS_BAR_KEY); show_status_bar.has_value())
+        appearance.show_status_bar = *show_status_bar;
+    if (auto hide_toolbar = settings.as_object().get_bool(HIDE_TOOLBAR_KEY); hide_toolbar.has_value())
+        appearance.hide_toolbar = *hide_toolbar;
     if (auto always_show_scrollbars = settings.as_object().get_bool(ALWAYS_SHOW_SCROLLBARS_KEY); always_show_scrollbars.has_value())
         appearance.always_show_scrollbars = *always_show_scrollbars;
 

@@ -34,6 +34,7 @@
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
+#include <UI/Qt/StatusBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/TabBar.h>
@@ -3500,6 +3501,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_page_column_layout->setSpacing(0);
     m_page_column_layout->setContentsMargins(0, 0, 0, 0);
     m_bookmarks_bar = new BookmarksBarContainer(*m_toolbar, *m_stacked_widget, m_page_column);
+    m_status_bar = new StatusBar(*this, m_page_column);
     m_bookmarks_bar->bar().installEventFilter(this);
     m_notification_bar_column = new QWidget(m_page_column);
     m_notification_bar_column->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -3795,6 +3797,7 @@ static void size_page_like(Tab& page, Tab const& current)
 
 void TabWidget::insert_tab(int index, Tab* widget, QString const& label)
 {
+    m_status_bar->tabs_changed();
     update_all_tabs_entries_soon();
 
     if (widget->is_loaded()) {
@@ -3871,6 +3874,7 @@ Tab* TabWidget::take_tab(int index)
 
     m_tab_bar->prepare_for_tab_removal(index);
     m_stacked_widget->removeWidget(widget);
+    m_status_bar->tabs_changed();
     if (as<Tab>(widget)->is_loaded()) {
         as<Tab>(widget)->view().removeEventFilter(this);
     }
@@ -5541,7 +5545,7 @@ void TabWidget::rebuild_page_column()
     }
     if (m_toolbar->parentWidget() != this) {
         m_toolbar->setParent(this);
-        m_toolbar->setVisible(m_tab_bar_visible);
+        m_toolbar->setVisible(m_tab_bar_visible && !toolbar_is_hidden_by_settings());
     }
     // NB: While the sidebar toggles with everything in it, the toolbar keeps its row across the window instead.
     if (toggle_moves_toolbar()) {
@@ -5552,7 +5556,7 @@ void TabWidget::rebuild_page_column()
     }
 
     m_toolbar_follows_page_column = true;
-    m_toolbar_placeholder->setVisible(m_tab_bar_visible);
+    m_toolbar_placeholder->setVisible(m_tab_bar_visible && !toolbar_is_hidden_by_settings());
     m_page_column_layout->addWidget(m_toolbar_placeholder);
     add_page_to_page_column();
 }
@@ -5565,7 +5569,22 @@ void TabWidget::add_page_to_page_column()
     if (!m_bookmarks_bar->shows_over_page())
         m_page_column_layout->addWidget(m_bookmarks_bar);
     m_page_column_layout->addWidget(m_stacked_widget, 1);
+    m_page_column_layout->addWidget(m_status_bar);
     m_page_column_layout->addWidget(&m_toolbar->performance_monitor_row());
+}
+
+bool TabWidget::toolbar_is_hidden_by_settings() const
+{
+    auto const& appearance = Application::settings().appearance();
+    return appearance.show_status_bar && appearance.hide_toolbar && m_tab_bar->tab_layout() == TabLayout::Horizontal;
+}
+
+void TabWidget::apply_status_bar_settings()
+{
+    m_status_bar->update_visibility(m_tab_bar_visible);
+    update_tab_chrome_visibility();
+    m_page_column_layout->activate();
+    place_toolbar_over_page_column();
 }
 
 void TabWidget::update_bookmarks_bar_visibility()
@@ -5855,8 +5874,10 @@ void TabWidget::update_tab_chrome_visibility()
     auto is_horizontal = tab_layout == TabLayout::Horizontal;
     auto show_top_row = m_tab_bar_visible && is_horizontal;
     m_tab_bar_row->setVisible(show_top_row);
-    m_toolbar->setVisible(m_tab_bar_visible);
-    m_toolbar_placeholder->setVisible(m_tab_bar_visible && m_toolbar_follows_page_column);
+    auto show_toolbar = m_tab_bar_visible && !toolbar_is_hidden_by_settings();
+    m_toolbar->setVisible(show_toolbar);
+    m_toolbar_placeholder->setVisible(show_toolbar && m_toolbar_follows_page_column);
+    m_status_bar->update_visibility(m_tab_bar_visible);
     m_vertical_tab_bar_column->setVisible(m_tab_bar_visible && !is_horizontal);
     place_sidebar_toggle_in_corner();
     update_vertical_tabs_content_separator();
