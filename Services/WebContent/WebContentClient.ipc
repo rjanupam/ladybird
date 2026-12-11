@@ -88,6 +88,7 @@
 #include <LibWebCommon/WebView/Mutation.h>
 #include <LibWebCommon/WebView/PageInfo.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
+#include <LibWebCommon/WebView/VimConfig.h>
 
 endpoint WebContentClient routed by Web::PageId page_id
 {
@@ -346,6 +347,8 @@ endpoint WebContentClient routed by Web::PageId page_id
 
     // Vim keys: a command for the browser to run, with an argument such as a URL or text, and how many times.
     did_request_vim_command(Web::PageId page_id, String command, String argument, u32 count) =|
+    // Vim keys: the page's mode, and the count and keys typed so far toward a command, for the status bar.
+    did_change_vim_status(Web::PageId page_id, WebView::VimKeysMode mode, u32 count, String keys) =|
     did_request_spelling_menu_action_for_testing(Web::PageId page_id, Web::SpellingMenuActionForTesting action, u32 guess_index) =|
     did_request_page_translation_for_testing(Web::PageId page_id, String target_language) =|
     did_request_webdriver_mouse_event(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId local_root_id, Web::MouseEvent event) =|

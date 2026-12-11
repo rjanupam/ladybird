@@ -6,6 +6,7 @@
 
 #include <AK/Array.h>
 #include <AK/CharacterTypes.h>
+#include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/DOM/Document.h>
@@ -70,6 +71,7 @@ void VimMode::set_config(StringView user_config)
     stop_scroll_repeat();
     m_config = Config::parse(user_config);
     reset_if_disabled();
+    report_all_statuses();
 }
 
 void VimMode::set_enabled_in_settings(bool enabled)
@@ -79,6 +81,7 @@ void VimMode::set_enabled_in_settings(bool enabled)
     m_enabled_in_settings = enabled;
     stop_scroll_repeat();
     reset_if_disabled();
+    report_all_statuses();
 }
 
 // NB: Hints shown when the keys are turned off would stay painted, as no key reaches them to end them.
@@ -188,12 +191,16 @@ Optional<Web::EventResult> VimMode::handle_key_event(Web::Page& page, Web::KeyEv
         if (state.mode == Mode::Hints)
             exit_hint_mode(state);
         reset_pending(state);
+        report_status(page, state);
         return {};
     }
 
     auto result = handle_key_down(page, state, event);
     if (result.has_value())
         state.consumed_keys.set(event.key);
+    // NB: The key may have been run as a command that closed the page's tab, and the state with it.
+    if (auto current_state = m_page_states.get(page.client().id()); current_state.has_value())
+        report_status(page, current_state.value());
     return result;
 }
 
@@ -201,6 +208,59 @@ void VimMode::handle_pointer_input(Web::Page& page)
 {
     if (auto state = m_page_states.get(page.client().id()); state.has_value() && state->mode == Mode::Hints)
         exit_hint_mode(state.value());
+
+    // NB: The press may focus a text field or leave one, which the status shows. The press is handled after this.
+    Core::deferred_invoke([this, weak_page = GC::Weak<Web::Page> { page }] {
+        auto page = weak_page.ptr();
+        if (!page)
+            return;
+        if (auto state = m_page_states.get(page->client().id()); state.has_value())
+            report_status(*page, state.value());
+    });
+}
+
+static WebView::VimKeysMode mode_for_status(bool enabled, bool excluded, bool focus_takes_text, auto mode)
+{
+    using Mode = decltype(mode);
+    using WebView::VimKeysMode;
+    if (!enabled || excluded)
+        return VimKeysMode::Off;
+    switch (mode) {
+    case Mode::Normal:
+        return focus_takes_text ? VimKeysMode::Insert : VimKeysMode::Normal;
+    case Mode::Insert:
+        return VimKeysMode::Insert;
+    case Mode::PassNextKey:
+        return VimKeysMode::PassNextKey;
+    case Mode::Hints:
+        return VimKeysMode::Hints;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void VimMode::report_status(Web::PageId page_id, PageState& state, bool focus_takes_text, bool is_excluded)
+{
+    auto mode = mode_for_status(is_enabled(), is_excluded, focus_takes_text, state.mode);
+    auto count = state.mode == Mode::Hints ? 0 : state.count;
+    auto const& keys = state.mode == Mode::Hints ? state.typed_hint : state.pending_keys;
+
+    if (mode == state.reported_mode && count == state.reported_count && keys == state.reported_keys)
+        return;
+    state.reported_mode = mode;
+    state.reported_count = count;
+    state.reported_keys = keys;
+    m_connection.async_did_change_vim_status(page_id, mode, count, keys);
+}
+
+void VimMode::report_status(Web::Page& page, PageState& state)
+{
+    report_status(page.client().id(), state, focus_takes_text(page), is_excluded(page));
+}
+
+void VimMode::report_all_statuses()
+{
+    for (auto& it : m_page_states)
+        report_status(it.key, it.value);
 }
 
 void VimMode::page_did_close(Web::PageId page_id)

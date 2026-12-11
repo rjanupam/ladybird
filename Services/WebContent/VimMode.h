@@ -89,6 +89,10 @@ private:
         HintAction hint_action { HintAction::Click };
         // Keys whose press was used, so their release is kept from the page too.
         HashTable<u8> consumed_keys;
+        // The status the UI was last told of, so it is told only of changes.
+        WebView::VimKeysMode reported_mode { WebView::VimKeysMode::Normal };
+        u32 reported_count { 0 };
+        String reported_keys;
     };
 
     using Binding = WebView::VimBinding;
@@ -109,6 +113,10 @@ private:
     void activate_hint(Web::Page&, PageState&, Hint const&);
 
     void reset_pending(PageState&);
+    // Tells the UI the page's mode and the keys typed toward a command, for its status bar.
+    void report_status(Web::PageId, PageState&, bool focus_takes_text = false, bool is_excluded = false);
+    void report_status(Web::Page&, PageState&);
+    void report_all_statuses();
     void send_command(Web::Page&, StringView command, String argument, u32 count);
 
     bool is_excluded(Web::Page&) const;

@@ -1163,6 +1163,12 @@ void HubConnection::view_vim_command(u64 view_id, String command, String argumen
         view->on_vim_command(command, argument, count);
 }
 
+void HubConnection::view_vim_status_change(u64 view_id, WebView::VimKeysMode mode, u32 count, String keys)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_vim_status_change)
+        view->on_vim_status_change(mode, count, keys);
+}
+
 void HubConnection::view_link_unhover(u64 view_id)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_link_unhover)

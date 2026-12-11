@@ -448,6 +448,11 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    on_vim_status_change = [this](WebView::VimKeysMode mode, u32 count, String const& keys) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_view_vim_status_change(view_id(), mode, count, keys);
+    };
+
     on_link_unhover = [this] {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
