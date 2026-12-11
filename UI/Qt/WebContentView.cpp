@@ -938,12 +938,6 @@ void WebContentView::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && is_loading() && !visible_find_bar()) {
-        stop_loading();
-        event->accept();
-        return;
-    }
-
     if (m_screenshot_selection_overlay)
         m_screenshot_selection_overlay->page_did_scroll();
     enqueue_native_event(Web::KeyEvent::Type::KeyDown, *event);
@@ -3579,6 +3573,13 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
                 bar->close_bar();
                 return;
             }
+        }
+        // NB: Escape stops a load only once the page has passed on it, so it still leaves a text field, ends the vim
+        //     keys' link hints, or closes the page's own dialog while the page loads.
+        if (event.key() == Qt::Key_Escape && event.modifiers() == Qt::NoModifier && is_loading() && !visible_find_bar()) {
+            stop_loading();
+            event.accept();
+            break;
         }
         WebContentViewBase::keyPressEvent(&event);
         break;
