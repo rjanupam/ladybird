@@ -399,11 +399,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
     on_link_hover = forward_event<Messages::HubClient::ViewLinkHover>(*this);
     on_link_unhover = forward_event<Messages::HubClient::ViewLinkUnhover>(*this);
     on_vim_command = [forward = forward_event<Messages::HubClient::ViewVimCommand>(*this)](String const& command, String const& argument, u32 count) {
-        // NB: The vimrc is read here, where the pages get it from, so the views here read it again.
-        if (command == "reloadVimrc"sv) {
+        // NB: The vimrc is read here, where the pages get it from, so the views here read it again. The UI then reads
+        //     it again too, for the keys it lists.
+        if (command == "reloadVimrc"sv)
             WebView::ViewImplementation::reload_vim_config();
-            return;
-        }
         forward(command, argument, count);
     };
     on_vim_status_change = [this](WebView::VimKeysMode mode, u32 count, String const& keys) {

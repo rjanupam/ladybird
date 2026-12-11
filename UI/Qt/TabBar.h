@@ -62,6 +62,7 @@ namespace Ladybird {
 class AllTabsPopover;
 class ChromeHeaderButton;
 class LadybirdButton;
+class StatusBar;
 
 class TabBarButton;
 class TabCaptureIndicator;
@@ -359,6 +360,12 @@ public:
     PageHost const& page_host() const { return *m_page_host; }
 
     WindowToolbar& toolbar() const { return *m_toolbar; }
+    StatusBar& status_bar() const { return *m_status_bar; }
+    // With horizontal tabs, the settings may leave out the toolbar row, as the status bar's command line takes the place
+    // of its address field.
+    bool toolbar_is_hidden_by_settings() const;
+    // The status bar and the toolbar follow the settings.
+    void apply_status_bar_settings();
     BookmarksBar& bookmarks_bar() const { return m_bookmarks_bar->bar(); }
     void update_bookmarks_bar_visibility();
 
@@ -529,6 +536,7 @@ private:
     QBoxLayout* m_notification_bar_column_layout { nullptr };
     Array<NotificationBar*, 2> m_notification_bars {};
     QWidget* m_page_column { nullptr };
+    StatusBar* m_status_bar { nullptr };
     QWidget* m_toolbar_placeholder { nullptr };
     bool m_toolbar_follows_page_column { false };
     QWidget* m_tab_bar_row { nullptr };

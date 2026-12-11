@@ -154,6 +154,18 @@ public:
 
     LocationEdit& location_edit() { return *m_location_edit; }
     BrowserWindow* browser_window() const { return m_window; }
+
+    // Goes where text typed into the address field would, such as from the status bar's command line.
+    void open_user_input(String input, Optional<URL::URL> fallback_url, WebView::OmniboxDestinationKind);
+
+    // The link under the pointer, if any.
+    QString const& hovered_link() const { return m_hover_text; }
+
+    // The vim keys' mode for the page, and the count and keys typed toward a command, as the status bar shows them.
+    void set_vim_status(WebView::VimKeysMode, u32 count, QString keys);
+    WebView::VimKeysMode vim_mode() const { return m_vim_mode; }
+    u32 vim_count() const { return m_vim_count; }
+    QString const& vim_keys() const { return m_vim_keys; }
     WebView::TabPerformanceStats const& performance_stats() const { return m_performance_stats; }
     Optional<Compositing::CompositorLayersDescription> const& compositor_layers() const { return m_compositor_layers; }
 
@@ -199,6 +211,8 @@ signals:
     void loading_changed();
     void performance_stats_changed();
     void loaded();
+    void hovered_link_changed();
+    void vim_status_changed();
 
 private:
     void create_tab_shell();
@@ -264,6 +278,9 @@ private:
     HyperlinkLabel* m_hover_label { nullptr };
     // The address of the hovered link, which shows over the bottom corner of the page that the pointer is not over.
     QString m_hover_text;
+    WebView::VimKeysMode m_vim_mode { WebView::VimKeysMode::Normal };
+    u32 m_vim_count { 0 };
+    QString m_vim_keys;
     bool m_hover_text_is_on_right { false };
     // Whether the view stacks the hover text above the page itself, in place of the hover label.
     bool m_hover_text_is_over_page { false };

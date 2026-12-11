@@ -76,6 +76,7 @@ add_library(ladybird_impl STATIC
     SessionStore.cpp
     SelectDropdown.cpp
     SiteSettingsPopover.cpp
+    StatusBar.cpp
     StringUtils.cpp
     SuggestionProvider.cpp
     SystemAppearance.cpp

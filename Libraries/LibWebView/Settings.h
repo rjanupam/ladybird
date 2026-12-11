@@ -71,6 +71,10 @@ struct Appearance {
     bool show_sidebar_button { true };
     bool show_home_button { false };
     bool show_menu_bar { false };
+    // A slim bar under the page shows the vim mode, the hovered link and the page's state, and holds the command line.
+    bool show_status_bar { true };
+    // Without the toolbar row, the status bar's command line takes the place of the address field.
+    bool hide_toolbar { false };
 #if defined(AK_OS_MACOS)
     bool always_show_scrollbars { false };
 #else
