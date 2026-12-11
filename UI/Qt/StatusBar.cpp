@@ -4,11 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
+#include <AK/Function.h>
+#include <AK/QuickSort.h>
 #include <LibWebView/Autocomplete.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ElidedLabel.h>
+#include <UI/Qt/Icon.h>
+#include <UI/Qt/Popover.h>
 #include <UI/Qt/StatusBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SuggestionProvider.h>
@@ -21,62 +26,390 @@
 #include <QAction>
 #include <QApplication>
 #include <QFocusEvent>
+#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
-#include <QStyle>
-#include <QStyledItemDelegate>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QTextLayout>
 #include <QTimer>
+#include <QWheelEvent>
 
 namespace Ladybird {
 
 static constexpr int BAR_HEIGHT = 24;
 static constexpr int BAR_HORIZONTAL_MARGIN = 6;
-static constexpr int COMPLETION_ROW_HEIGHT = 24;
-static constexpr int MAX_VISIBLE_COMPLETIONS = 10;
 static constexpr size_t MAX_LOCATION_COMPLETIONS = 10;
 static constexpr size_t MAX_HISTORY = 100;
 
-static constexpr int COMPLETION_DETAIL_ROLE = Qt::UserRole + 1;
+static constexpr int PANEL_RADIUS = 10;
+static constexpr int PANEL_PADDING = 4;
+static constexpr int PANEL_GAP = 6;
+static constexpr int PANEL_MAX_WIDTH = 860;
+static constexpr int PANEL_HEADER_HEIGHT = 22;
+static constexpr int PANEL_FOOTER_HEIGHT = 22;
+static constexpr int PANEL_ROW_HEIGHT = 24;
+static constexpr int PANEL_MAX_VISIBLE_ROWS = 10;
+static constexpr int ROW_CORNER_RADIUS = 6;
+static constexpr int ROW_ICON_SIZE = 16;
 
-// The title of a row on the left, and what it stands for, muted, after it.
-class CompletionDelegate final : public QStyledItemDelegate {
+static QFont title_font()
+{
+    auto font = QApplication::font();
+    font.setPixelSize(13);
+    return font;
+}
+
+static QFont detail_font()
+{
+    auto font = QApplication::font();
+    font.setPixelSize(12);
+    return font;
+}
+
+static QFont key_font(int pixel_size)
+{
+    auto font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPixelSize(pixel_size);
+    return font;
+}
+
+// Matching
+
+struct FuzzyMatch {
+    int score { 0 };
+    Vector<int> positions;
+};
+
+static bool is_word_start(QString const& text, int index)
+{
+    if (index == 0)
+        return true;
+    auto previous = text[index - 1];
+    return !previous.isLetterOrNumber() || (previous.isLower() && text[index].isUpper());
+}
+
+// The pattern's characters in order in the text, best where they run together and start words. Text that holds the
+// whole pattern comes first, the earlier the better.
+static Optional<FuzzyMatch> fuzzy_match(QString const& pattern, QString const& text)
+{
+    if (pattern.isEmpty())
+        return FuzzyMatch {};
+
+    if (auto index = text.indexOf(pattern, 0, Qt::CaseInsensitive); index >= 0) {
+        FuzzyMatch match;
+        match.score = 1000 - index * 4 - static_cast<int>(text.size() - pattern.size());
+        if (index == 0)
+            match.score += 500;
+        else if (is_word_start(text, index))
+            match.score += 200;
+        for (int i = 0; i < pattern.size(); ++i)
+            match.positions.append(index + i);
+        return match;
+    }
+
+    FuzzyMatch match;
+    int text_index = 0;
+    int previous = -2;
+    for (auto character : pattern) {
+        auto lower = character.toLower();
+        while (text_index < text.size() && text[text_index].toLower() != lower)
+            ++text_index;
+        if (text_index >= text.size())
+            return {};
+        match.score += text_index == previous + 1 ? 15 : 0;
+        match.score += is_word_start(text, text_index) ? 10 : 0;
+        match.score -= text_index - previous - 1;
+        match.positions.append(text_index);
+        previous = text_index;
+        ++text_index;
+    }
+    return match;
+}
+
+// Every place the text holds the pattern, for text that is matched as a whole, such as an address.
+static Vector<int> substring_positions(QString const& pattern, QString const& text)
+{
+    Vector<int> positions;
+    if (pattern.isEmpty())
+        return positions;
+    for (int index = text.indexOf(pattern, 0, Qt::CaseInsensitive); index >= 0; index = text.indexOf(pattern, index + pattern.size(), Qt::CaseInsensitive)) {
+        for (int i = 0; i < pattern.size(); ++i)
+            positions.append(index + i);
+    }
+    return positions;
+}
+
+// The panel
+
+// The list above the status bar, as a floating card: a header that says what is listed, the rows, and a footer with
+// the keys that work in it. It takes no focus, so the command line keeps the keys while it is clicked.
+class CompletionPanel final : public QWidget {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    AK_ALLOC_WITH_KMALLOC;
 
-    virtual void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override
+    explicit CompletionPanel(QWidget* parent)
+        : QWidget(parent)
+    {
+        setObjectName("LadybirdStatusBarPanel");
+        setFocusPolicy(Qt::NoFocus);
+        setMouseTracking(true);
+#if defined(AK_OS_MACOS)
+        setAttribute(Qt::WA_DontCreateNativeAncestors);
+        setAttribute(Qt::WA_NativeWindow);
+#endif
+        cast_floating_shadow(*this, PANEL_RADIUS);
+        hide();
+    }
+
+    Function<void(size_t)> on_row_clicked;
+
+    void set_rows(Vector<StatusBarRow> rows, QString header, QString footer, bool selectable, bool titles_are_keys)
+    {
+        m_rows = AK::move(rows);
+        m_header = AK::move(header);
+        m_footer = AK::move(footer);
+        m_selectable = selectable;
+        m_titles_are_keys = titles_are_keys;
+        m_has_icons = any_of(m_rows, [](auto const& row) { return !row.icon.isNull(); });
+        m_selected = {};
+        m_hovered = {};
+        m_first_visible = 0;
+        update();
+    }
+
+    void set_selected_row(Optional<size_t> row)
+    {
+        m_selected = row;
+        if (m_selected.has_value()) {
+            if (*m_selected < m_first_visible)
+                m_first_visible = *m_selected;
+            else if (*m_selected >= m_first_visible + visible_row_count())
+                m_first_visible = *m_selected + 1 - visible_row_count();
+        }
+        update();
+    }
+
+    int preferred_height() const
+    {
+        return 2 * PANEL_PADDING + (m_header.isEmpty() ? 0 : PANEL_HEADER_HEIGHT) + static_cast<int>(visible_row_count()) * PANEL_ROW_HEIGHT
+            + (m_footer.isEmpty() ? 0 : PANEL_FOOTER_HEIGHT);
+    }
+
+protected:
+    virtual void paintEvent(QPaintEvent*) override
     {
         auto const& panel = Theme::panel();
-        painter->save();
-        if (option.state & QStyle::State_Selected)
-            painter->fillRect(option.rect, Theme::selected_row());
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
 
-        auto rect = option.rect.adjusted(10, 0, -10, 0);
-        auto title = index.data(Qt::DisplayRole).toString();
-        auto detail = index.data(COMPLETION_DETAIL_ROLE).toString();
+        QPainterPath card;
+        card.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), PANEL_RADIUS, PANEL_RADIUS);
+        painter.fillPath(card, panel.surface);
+        painter.setPen(QPen(panel.edge, 1));
+        painter.drawPath(card);
 
-        QFontMetrics metrics { option.font };
-        auto title_width = min(metrics.horizontalAdvance(title), rect.width() / 2);
-        painter->setFont(option.font);
-        painter->setPen(panel.text);
-        painter->drawText(QRect(rect.left(), rect.top(), title_width, rect.height()), Qt::AlignVCenter | Qt::AlignLeft,
-            metrics.elidedText(title, Qt::ElideRight, title_width));
+        int y = PANEL_PADDING;
+        auto content_left = PANEL_PADDING;
+        auto content_width = width() - 2 * PANEL_PADDING;
 
-        auto detail_left = rect.left() + title_width + 16;
-        auto detail_rect = QRect(detail_left, rect.top(), max(0, rect.right() - detail_left), rect.height());
-        painter->setPen(panel.muted);
-        painter->drawText(detail_rect, Qt::AlignVCenter | Qt::AlignLeft, metrics.elidedText(detail, Qt::ElideMiddle, detail_rect.width()));
-        painter->restore();
+        if (!m_header.isEmpty()) {
+            auto font = detail_font();
+            font.setPixelSize(11);
+            font.setWeight(QFont::DemiBold);
+            // NB: A header that names keys keeps their case, as g and G are different keys.
+            if (!m_titles_are_keys) {
+                font.setCapitalization(QFont::AllUppercase);
+                font.setLetterSpacing(QFont::AbsoluteSpacing, 0.6);
+            }
+            painter.setFont(font);
+            painter.setPen(panel.muted);
+            auto header_rect = QRect(content_left + 10, y, content_width - 20, PANEL_HEADER_HEIGHT);
+            painter.drawText(header_rect, Qt::AlignVCenter | Qt::AlignLeft, m_header);
+            if (m_rows.size() > visible_row_count()) {
+                auto range = QStringLiteral("%1–%2 of %3").arg(m_first_visible + 1).arg(m_first_visible + visible_row_count()).arg(m_rows.size());
+                painter.drawText(header_rect, Qt::AlignVCenter | Qt::AlignRight, range);
+            }
+            y += PANEL_HEADER_HEIGHT;
+        }
+
+        auto column_width = title_column_width(content_width);
+        for (size_t i = 0; i < visible_row_count(); ++i) {
+            auto index = m_first_visible + i;
+            paint_row(painter, m_rows[index], QRect(content_left, y, content_width, PANEL_ROW_HEIGHT), column_width,
+                m_selectable && m_selected == index, m_selectable && m_hovered == index);
+            y += PANEL_ROW_HEIGHT;
+        }
+
+        if (!m_footer.isEmpty()) {
+            painter.setPen(panel.separator_soft);
+            painter.drawLine(content_left + 10, y + 2, content_left + content_width - 10, y + 2);
+            auto font = detail_font();
+            font.setPixelSize(11);
+            painter.setFont(font);
+            painter.setPen(panel.muted);
+            painter.drawText(QRect(content_left + 10, y + 3, content_width - 20, PANEL_FOOTER_HEIGHT - 3), Qt::AlignVCenter | Qt::AlignLeft, m_footer);
+        }
     }
 
-    virtual QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override
+    virtual void mouseMoveEvent(QMouseEvent* event) override
     {
-        return { QStyledItemDelegate::sizeHint(option, index).width(), COMPLETION_ROW_HEIGHT };
+        auto row = row_at(event->position().toPoint());
+        if (row != m_hovered) {
+            m_hovered = row;
+            update();
+        }
     }
+
+    virtual void leaveEvent(QEvent*) override
+    {
+        m_hovered = {};
+        update();
+    }
+
+    virtual void mousePressEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (!m_selectable || event->button() != Qt::LeftButton)
+            return;
+        if (auto row = row_at(event->position().toPoint()); row.has_value() && on_row_clicked)
+            on_row_clicked(*row);
+    }
+
+    virtual void wheelEvent(QWheelEvent* event) override
+    {
+        event->accept();
+        if (m_rows.size() <= visible_row_count())
+            return;
+        auto steps = event->angleDelta().y() / 120;
+        auto first = static_cast<int>(m_first_visible) - steps;
+        m_first_visible = static_cast<size_t>(clamp(first, 0, static_cast<int>(m_rows.size() - visible_row_count())));
+        update();
+    }
+
+private:
+    size_t visible_row_count() const { return min(m_rows.size(), static_cast<size_t>(PANEL_MAX_VISIBLE_ROWS)); }
+
+    Optional<size_t> row_at(QPoint position) const
+    {
+        auto top = PANEL_PADDING + (m_header.isEmpty() ? 0 : PANEL_HEADER_HEIGHT);
+        if (position.y() < top || position.x() < PANEL_PADDING || position.x() >= width() - PANEL_PADDING)
+            return {};
+        auto row = static_cast<size_t>((position.y() - top) / PANEL_ROW_HEIGHT);
+        if (row >= visible_row_count())
+            return {};
+        return m_first_visible + row;
+    }
+
+    // The titles line up in a column as wide as the widest of them, so the details line up after them.
+    int title_column_width(int content_width) const
+    {
+        auto font = m_titles_are_keys ? key_font(13) : title_font();
+        font.setWeight(QFont::DemiBold);
+        QFontMetrics metrics { font };
+        int widest = 0;
+        for (auto const& row : m_rows)
+            widest = max(widest, metrics.horizontalAdvance(row.title));
+        return clamp(widest + 4, 48, max(48, content_width * 2 / 5));
+    }
+
+    void paint_row(QPainter& painter, StatusBarRow const& row, QRect rect, int column_width, bool selected, bool hovered) const
+    {
+        auto const& panel = Theme::panel();
+        if (selected || hovered) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(selected ? Theme::selected_row() : panel.control);
+            painter.drawRoundedRect(QRectF(rect), ROW_CORNER_RADIUS, ROW_CORNER_RADIUS);
+        }
+
+        auto text_color = selected ? QColor(Qt::white) : panel.text;
+        auto detail_color = selected ? QColor(255, 255, 255, 210) : panel.muted;
+        auto match_color = selected ? QColor(Qt::white) : Theme::accent();
+
+        int x = rect.left() + 10;
+        auto right = rect.right() - 10;
+
+        // NB: When any row has an icon, every row keeps room for one, so the titles line up.
+        if (m_has_icons) {
+            QRect icon_rect(x, rect.top() + (rect.height() - ROW_ICON_SIZE) / 2, ROW_ICON_SIZE, ROW_ICON_SIZE);
+            if (!row.icon.isNull())
+                row.icon.paint(&painter, icon_rect);
+            else
+                create_chrome_icon(ChromeIcon::Globe, selected ? QColor(Qt::white) : panel.muted).paint(&painter, icon_rect);
+            x = icon_rect.right() + 1 + 10;
+        }
+
+        // The keys bound to the row sit at its end, as small key caps.
+        auto cap_font = key_font(11);
+        QFontMetrics cap_metrics { cap_font };
+        for (auto i = row.keys.size(); i > 0; --i) {
+            auto const& key = row.keys[i - 1];
+            auto cap_width = cap_metrics.horizontalAdvance(key) + 12;
+            QRect cap_rect(right - cap_width + 1, rect.top() + (rect.height() - 16) / 2, cap_width, 16);
+            if (cap_rect.left() < x + column_width + 40)
+                break;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(selected ? QColor(255, 255, 255, 46) : panel.control);
+            painter.drawRoundedRect(QRectF(cap_rect), 4, 4);
+            painter.setPen(selected ? QColor(Qt::white) : panel.body);
+            painter.setFont(cap_font);
+            painter.drawText(cap_rect, Qt::AlignCenter, key);
+            right = cap_rect.left() - 6;
+        }
+
+        auto title_rect = QRect(x, rect.top(), min(column_width, right - x), rect.height());
+        draw_text(painter, title_rect, row.title, row.title_matches, m_titles_are_keys ? key_font(13) : title_font(), text_color, match_color);
+
+        auto detail_left = title_rect.right() + 1 + 16;
+        if (!row.detail.isEmpty() && right - detail_left > 24)
+            draw_text(painter, QRect(detail_left, rect.top(), right - detail_left, rect.height()), row.detail, row.detail_matches, detail_font(), detail_color, match_color);
+    }
+
+    // The text, elided to fit, with the characters that match drawn heavier and in the accent color.
+    static void draw_text(QPainter& painter, QRect const& rect, QString const& text, Vector<int> const& matches, QFont const& font, QColor color, QColor match_color)
+    {
+        if (rect.width() <= 0)
+            return;
+        auto elided = QFontMetrics(font).elidedText(text, Qt::ElideRight, rect.width());
+        // NB: Elision ends the text in an ellipsis, so no match past where it starts is shown.
+        auto shown_length = elided == text ? text.size() : elided.size() - 1;
+
+        QList<QTextLayout::FormatRange> formats;
+        for (auto position : matches) {
+            if (position >= shown_length)
+                continue;
+            QTextCharFormat format;
+            format.setFontWeight(QFont::DemiBold);
+            format.setForeground(match_color);
+            formats.append({ position, 1, format });
+        }
+
+        QTextLayout layout(elided, font);
+        layout.setFormats(formats);
+        layout.beginLayout();
+        auto line = layout.createLine();
+        line.setLineWidth(rect.width());
+        layout.endLayout();
+        painter.setPen(color);
+        layout.draw(&painter, QPointF(rect.left(), rect.top() + (rect.height() - QFontMetrics(font).height()) / 2.0), {}, rect);
+    }
+
+    Vector<StatusBarRow> m_rows;
+    QString m_header;
+    QString m_footer;
+    bool m_selectable { true };
+    bool m_titles_are_keys { false };
+    bool m_has_icons { false };
+    Optional<size_t> m_selected;
+    Optional<size_t> m_hovered;
+    size_t m_first_visible { 0 };
 };
+
+// The bar
 
 static QLabel* make_label(QWidget* parent)
 {
@@ -86,13 +419,96 @@ static QLabel* make_label(QWidget* parent)
     return label;
 }
 
+// The chip at the start of the bar: the vim mode of the page, or what the command line is for.
+enum class Chip : u8 {
+    Normal,
+    Insert,
+    PassNextKey,
+    Hints,
+    Command,
+};
+
+static constexpr Chip s_chips[] = { Chip::Normal, Chip::Insert, Chip::PassNextKey, Chip::Hints, Chip::Command };
+
+static Chip chip_for_mode(WebView::VimKeysMode mode)
+{
+    switch (mode) {
+    case WebView::VimKeysMode::Off:
+    case WebView::VimKeysMode::Normal:
+        return Chip::Normal;
+    case WebView::VimKeysMode::Insert:
+        return Chip::Insert;
+    case WebView::VimKeysMode::PassNextKey:
+        return Chip::PassNextKey;
+    case WebView::VimKeysMode::Hints:
+        return Chip::Hints;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static QString chip_text(Chip chip)
+{
+    switch (chip) {
+    case Chip::Normal:
+        return QStringLiteral("NORMAL");
+    case Chip::Insert:
+        return QStringLiteral("INSERT");
+    case Chip::PassNextKey:
+        return QStringLiteral("PASS");
+    case Chip::Hints:
+        return QStringLiteral("HINTS");
+    case Chip::Command:
+        return QStringLiteral("COMMAND");
+    }
+    VERIFY_NOT_REACHED();
+}
+
+// Each chip has a color of its own, so the mode shows at a glance. The colors are gruvbox's, as its status line themes
+// give them to vim's modes: the bright ones on a dark theme, and the faded ones on a light theme.
+static QColor chip_color(Chip chip, bool is_dark)
+{
+    switch (chip) {
+    case Chip::Normal:
+        return is_dark ? QColor(0xa8, 0x99, 0x84) : QColor(0x7c, 0x6f, 0x64);
+    case Chip::Insert:
+        return is_dark ? QColor(0x83, 0xa5, 0x98) : QColor(0x07, 0x66, 0x78);
+    case Chip::PassNextKey:
+        return is_dark ? QColor(0xd3, 0x86, 0x9b) : QColor(0x8f, 0x3f, 0x71);
+    case Chip::Hints:
+        return is_dark ? QColor(0xfa, 0xbd, 0x2f) : QColor(0xb5, 0x76, 0x14);
+    case Chip::Command:
+        return is_dark ? QColor(0x8e, 0xc0, 0x7c) : QColor(0x42, 0x7b, 0x58);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static void set_chip(QLabel& label, Chip chip)
+{
+    auto is_dark = Theme::is_dark(label);
+    label.setText(chip_text(chip));
+    auto palette = label.palette();
+    palette.setColor(QPalette::Window, chip_color(chip, is_dark));
+    // NB: gruvbox's darkest and lightest backgrounds, which read on its colors.
+    palette.setColor(QPalette::WindowText, is_dark ? QColor(0x28, 0x28, 0x28) : QColor(0xfb, 0xf1, 0xc7));
+    label.setPalette(palette);
+}
+
+static QIcon icon_from_png(Optional<ByteBuffer> const& png)
+{
+    if (!png.has_value() || png->is_empty())
+        return {};
+    QPixmap pixmap;
+    if (!pixmap.loadFromData(png->data(), static_cast<uint>(png->size())))
+        return {};
+    return QIcon(pixmap);
+}
+
 StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     : QWidget(parent)
     , WebView::SettingsObserver(Application::settings())
     , m_tab_widget(tab_widget)
 {
     read_vim_keys_setting();
-
     setObjectName("LadybirdStatusBar");
     setFixedHeight(BAR_HEIGHT);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -130,15 +546,18 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
 
     m_command_row = new QWidget(this);
     auto* command_layout = new QHBoxLayout(m_command_row);
-    command_layout->setContentsMargins(BAR_HORIZONTAL_MARGIN, 0, BAR_HORIZONTAL_MARGIN, 0);
-    command_layout->setSpacing(2);
+    command_layout->setContentsMargins(0, 0, BAR_HORIZONTAL_MARGIN, 0);
+    command_layout->setSpacing(8);
     m_prompt_label = make_label(m_command_row);
-    m_prompt_label->setText(":");
+    m_prompt_label->setAlignment(Qt::AlignCenter);
+    m_prompt_label->setContentsMargins(8, 0, 8, 0);
+    m_prompt_label->setAutoFillBackground(true);
     command_layout->addWidget(m_prompt_label);
     m_command_line = new QLineEdit(m_command_row);
     m_command_line->setObjectName("LadybirdStatusBarCommandLine");
     m_command_line->setFrame(false);
     m_command_line->setAccessibleName("Command line");
+    m_command_line->setPlaceholderText("open, tabopen, tab, help… or an address");
     m_command_line->installEventFilter(this);
     command_layout->addWidget(m_command_line, 1);
     m_command_row->hide();
@@ -150,24 +569,15 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
         update_completions();
     });
 
-    // NB: The list lies over the page, so it is a child of the window's chrome rather than of the bar. It takes no
-    //     focus, so the command line keeps the keys while the list is clicked.
-    m_completion_list = new QListWidget(&m_tab_widget);
-    m_completion_list->setObjectName("LadybirdStatusBarCompletions");
-    m_completion_list->setFocusPolicy(Qt::NoFocus);
-    m_completion_list->setFrameShape(QFrame::NoFrame);
-    m_completion_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_completion_list->setUniformItemSizes(true);
-    m_completion_list->setItemDelegate(new CompletionDelegate(m_completion_list));
-    m_completion_list->hide();
-    connect(m_completion_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        auto row = m_completion_list->row(item);
-        if (row < 0 || static_cast<size_t>(row) >= m_completions.size())
+    // NB: The panel lies over the page, so it is a child of the window's chrome rather than of the bar.
+    m_panel = new CompletionPanel(&m_tab_widget);
+    m_panel->on_row_clicked = [this](size_t row) {
+        if (row >= m_rows.size())
             return;
-        m_selected_completion = row;
-        m_command_line->setText(m_completions[row].text);
+        m_selected_row = row;
+        m_command_line->setText(m_rows[row].text);
         run_command_line();
-    });
+    };
 
     m_message_timer = new QTimer(this);
     m_message_timer->setSingleShot(true);
@@ -207,12 +617,16 @@ void StatusBar::set_tab(Tab* tab)
         auto update = [this] { update_status(); };
         auto* current_tab = m_tab.data();
         m_tab_connections.append(connect(current_tab, &Tab::hovered_link_changed, this, update));
-        m_tab_connections.append(connect(current_tab, &Tab::vim_status_changed, this, update));
+        m_tab_connections.append(connect(current_tab, &Tab::vim_status_changed, this, [this] {
+            update_status();
+            update_key_hints();
+        }));
         m_tab_connections.append(connect(current_tab, &Tab::loading_changed, this, update));
         m_tab_connections.append(connect(current_tab, &Tab::url_changed, this, update));
         m_tab_connections.append(connect(&m_tab->view().reset_zoom_action(), &QAction::changed, this, update));
     }
     update_status();
+    update_key_hints();
 }
 
 void StatusBar::update_visibility(bool chrome_visible)
@@ -222,6 +636,8 @@ void StatusBar::update_visibility(bool chrome_visible)
     if (show == !isHidden())
         return;
     setVisible(show);
+    if (!show)
+        hide_rows();
     // NB: The page may have kept the hovered link to itself while the bar showed it.
     if (m_tab && m_tab->is_loaded())
         m_tab->update_hover_label();
@@ -265,39 +681,6 @@ void StatusBar::show_message(QString const& message)
     update_status();
 }
 
-static QString mode_text(WebView::VimKeysMode mode)
-{
-    switch (mode) {
-    case WebView::VimKeysMode::Off:
-    case WebView::VimKeysMode::Normal:
-        return QStringLiteral("NORMAL");
-    case WebView::VimKeysMode::Insert:
-        return QStringLiteral("INSERT");
-    case WebView::VimKeysMode::PassNextKey:
-        return QStringLiteral("PASS");
-    case WebView::VimKeysMode::Hints:
-        return QStringLiteral("HINTS");
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// Each mode has a color of its own, so the mode shows at a glance.
-static QColor mode_color(WebView::VimKeysMode mode)
-{
-    switch (mode) {
-    case WebView::VimKeysMode::Insert:
-        return QColor(0x2e, 0x9d, 0x5a);
-    case WebView::VimKeysMode::Hints:
-        return QColor(0xc9, 0x7c, 0x12);
-    case WebView::VimKeysMode::PassNextKey:
-        return QColor(0x8e, 0x5c, 0xd6);
-    case WebView::VimKeysMode::Off:
-    case WebView::VimKeysMode::Normal:
-        return Theme::accent_fill();
-    }
-    VERIFY_NOT_REACHED();
-}
-
 void StatusBar::update_status()
 {
     auto const& chrome = Theme::chrome(*this);
@@ -306,16 +689,11 @@ void StatusBar::update_status()
     auto* window = tab ? tab->browser_window() : nullptr;
 
     // The mode
-    auto vim_keys_enabled = m_vim_keys_enabled;
     auto mode = tab ? tab->vim_mode() : WebView::VimKeysMode::Normal;
-    if (!vim_keys_enabled || mode == WebView::VimKeysMode::Off) {
+    if (!m_vim_keys_enabled || mode == WebView::VimKeysMode::Off) {
         m_mode_label->hide();
     } else {
-        m_mode_label->setText(mode_text(mode));
-        auto palette = m_mode_label->palette();
-        palette.setColor(QPalette::Window, mode_color(mode));
-        palette.setColor(QPalette::WindowText, Qt::white);
-        m_mode_label->setPalette(palette);
+        set_chip(*m_mode_label, chip_for_mode(mode));
         m_mode_label->show();
     }
 
@@ -365,38 +743,48 @@ void StatusBar::update_style()
     auto const& chrome = Theme::chrome(*this);
 
     auto bar_font = QApplication::font();
-    if (bar_font.pointSizeF() > 0)
-        bar_font.setPointSizeF(max(7.0, bar_font.pointSizeF() - 1));
+    bar_font.setPixelSize(13);
     setFont(bar_font);
 
-    auto mode_font = bar_font;
-    mode_font.setBold(true);
-    m_mode_label->setFont(mode_font);
-    m_keys_label->setFont(mode_font);
-    m_prompt_label->setFont(mode_font);
+    auto chip_font = bar_font;
+    chip_font.setPixelSize(12);
+    chip_font.setWeight(QFont::Bold);
+    chip_font.setLetterSpacing(QFont::AbsoluteSpacing, 0.5);
+    m_mode_label->setFont(chip_font);
+    m_prompt_label->setFont(chip_font);
+    // NB: The chips keep one width, whatever they say, so nothing after them moves as the mode changes, or as the
+    //     command line opens in the bar's place.
+    int chip_width = 0;
+    for (auto chip : s_chips)
+        chip_width = max(chip_width, QFontMetrics(chip_font).horizontalAdvance(chip_text(chip)));
+    chip_width += m_mode_label->contentsMargins().left() + m_mode_label->contentsMargins().right() + 2;
+    m_mode_label->setFixedWidth(chip_width);
+    m_prompt_label->setFixedWidth(chip_width);
+    set_chip(*m_prompt_label, Chip::Command);
+    m_keys_label->setFont(key_font(13));
 
-    for (auto* label : { m_loading_label, m_zoom_label, m_tabs_label, m_prompt_label }) {
+    for (auto* label : { m_loading_label, m_zoom_label, m_tabs_label }) {
         auto palette = label->palette();
-        palette.setColor(QPalette::WindowText, label == m_prompt_label ? chrome.text : chrome.muted);
+        palette.setColor(QPalette::WindowText, chrome.muted);
         label->setPalette(palette);
     }
     auto keys_palette = m_keys_label->palette();
     keys_palette.setColor(QPalette::WindowText, Theme::accent());
     m_keys_label->setPalette(keys_palette);
 
+    // The command line is part of the bar, rather than a field of its own on it.
+    auto selection = Theme::address_field_text_selection(palette(), QPalette::Active);
+    m_command_line->setStyleSheet(qformatted("QLineEdit#LadybirdStatusBarCommandLine {{ background: transparent; border: none; color: {}; "
+                                             "selection-background-color: {}; selection-color: {}; padding: 0; }}",
+        chrome.text.name(), selection.background.name(QColor::HexArgb), selection.text.name()));
     auto line_palette = m_command_line->palette();
-    line_palette.setColor(QPalette::Base, chrome.toolbar);
-    line_palette.setColor(QPalette::Text, chrome.text);
+    line_palette.setColor(QPalette::PlaceholderText, chrome.muted);
     m_command_line->setPalette(line_palette);
-    m_command_line->setFont(bar_font);
-
-    auto const& panel = Theme::panel();
-    m_completion_list->setStyleSheet(qformatted("QListWidget#LadybirdStatusBarCompletions {{ background: {}; border: 1px solid {}; border-bottom: none; }}",
-        panel.surface.name(), panel.edge.name()));
-    m_completion_list->setFont(QApplication::font());
+    m_command_line->setFont(title_font());
 
     update_status();
     update();
+    m_panel->update();
 }
 
 void StatusBar::paintEvent(QPaintEvent*)
@@ -417,13 +805,13 @@ void StatusBar::changeEvent(QEvent* event)
 void StatusBar::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    position_completions();
+    position_panel();
 }
 
 void StatusBar::moveEvent(QMoveEvent* event)
 {
     QWidget::moveEvent(event);
-    position_completions();
+    position_panel();
 }
 
 // Command line
@@ -438,6 +826,10 @@ void StatusBar::open_command_line(QString const& text)
         return;
     }
 
+    // NB: The keys that led here are done with, so their hints go.
+    if (m_panel_content == PanelContent::KeyHints)
+        hide_rows();
+
     m_status_row->hide();
     m_command_row->show();
     m_command_line->setText(text);
@@ -451,7 +843,8 @@ void StatusBar::open_command_line(QString const& text)
     else
         m_command_line->setCursorPosition(text.size());
 
-    m_command_line->setFocus(Qt::ShortcutFocusReason);
+    // NB: A line edit focused for a shortcut selects all of its text, which the next key would replace.
+    m_command_line->setFocus(Qt::OtherFocusReason);
     update_completions();
 }
 
@@ -463,7 +856,7 @@ void StatusBar::close_command_line()
     if (m_suggestion_provider)
         m_suggestion_provider->cancel();
     ++m_suggestion_query_id;
-    hide_completions();
+    hide_rows();
     m_command_row->hide();
     m_status_row->show();
 
@@ -506,6 +899,7 @@ bool StatusBar::eventFilter(QObject* watched, QEvent* event)
         return false;
 
     auto* key_event = static_cast<QKeyEvent*>(event);
+    auto selectable = m_panel_content == PanelContent::Completions && !m_rows.is_empty();
     switch (key_event->key()) {
     case Qt::Key_Escape:
         close_command_line();
@@ -521,16 +915,16 @@ bool StatusBar::eventFilter(QObject* watched, QEvent* event)
         select_completion(-1);
         return true;
     case Qt::Key_Down:
-        if (m_completions.is_empty())
-            step_through_history(+1);
-        else
+        if (selectable)
             select_completion(+1);
+        else
+            step_through_history(+1);
         return true;
     case Qt::Key_Up:
-        if (m_completions.is_empty())
-            step_through_history(-1);
-        else
+        if (selectable)
             select_completion(-1);
+        else
+            step_through_history(-1);
         return true;
     case Qt::Key_Backspace:
         // NB: Deleting the last character leaves the command line, as in vim.
@@ -544,40 +938,75 @@ bool StatusBar::eventFilter(QObject* watched, QEvent* event)
     }
 }
 
+static QString completion_footer()
+{
+    return QStringLiteral("Tab next   ·   Shift+Tab previous   ·   Enter run   ·   Esc close");
+}
+
+static QStringList qstring_list(Vector<String> const& strings, size_t limit = 2)
+{
+    QStringList list;
+    for (size_t i = 0; i < min(strings.size(), limit); ++i)
+        list.append(qstring_from_ak_string(strings[i]));
+    return list;
+}
+
 void StatusBar::update_completions()
 {
-    m_selected_completion = {};
+    m_selected_row = {};
     ++m_suggestion_query_id;
     if (m_suggestion_provider)
         m_suggestion_provider->cancel();
 
     auto text = m_typed_text;
-    auto trimmed = text.trimmed();
     auto space = text.indexOf(' ');
 
     // Before a space, the commands are completed.
     if (space < 0) {
-        Vector<Completion> completions;
-        auto typed = trimmed.toLower();
-        auto matches = [&](StringView name) { return qstring_from_ak_string(name).startsWith(typed); };
+        auto typed = text.trimmed();
+        struct Scored {
+            StatusBarRow row;
+            int score;
+            size_t order;
+        };
+        Vector<Scored> scored;
+        size_t order = 0;
         for (auto const& command : browser_commands()) {
+            ++order;
             if (!command.is_listed)
                 continue;
-            bool is_match = typed.isEmpty() || matches(command.name);
-            for (auto alias : command.aliases)
-                is_match = is_match || matches(alias);
-            if (!is_match)
-                continue;
-            auto title = qstring_from_ak_string(command.name);
+            auto name = qstring_from_ak_string(command.name);
+            auto match = fuzzy_match(typed, name);
             QStringList aliases;
-            for (auto alias : command.aliases)
-                aliases.append(qstring_from_ak_string(alias));
-            auto detail = qstring_from_ak_string(command.description);
+            for (auto alias : command.aliases) {
+                auto alias_text = qstring_from_ak_string(alias);
+                aliases.append(alias_text);
+                // NB: A short name typed in full, such as "o", leads to its command.
+                if (!typed.isEmpty() && alias_text.compare(typed, Qt::CaseInsensitive) == 0)
+                    match = FuzzyMatch { 3000, {} };
+            }
+            if (!match.has_value())
+                continue;
+
+            StatusBarRow row;
+            row.title = name;
+            row.title_matches = match->positions;
+            row.detail = qstring_from_ak_string(command.description);
             if (!aliases.isEmpty())
-                detail = qformatted("{}  ({})", detail, aliases.join(QStringLiteral(", ")));
-            completions.append({ .title = title, .detail = detail, .text = title + ' ', .destination_kind = {} });
+                row.detail = qformatted("{}   ·   {}", row.detail, aliases.join(QStringLiteral(", ")));
+            row.keys = qstring_list(vim_keys_for_command(command));
+            row.text = command.argument == BrowserCommand::Argument::None ? name : name + ' ';
+            scored.append({ AK::move(row), match->score, order });
         }
-        show_completions(AK::move(completions));
+        quick_sort(scored, [](auto const& a, auto const& b) {
+            if (a.score != b.score)
+                return a.score > b.score;
+            return a.order < b.order;
+        });
+        Vector<StatusBarRow> rows;
+        for (auto& entry : scored)
+            rows.append(AK::move(entry.row));
+        show_rows(PanelContent::Completions, AK::move(rows), QStringLiteral("Commands"), completion_footer());
         return;
     }
 
@@ -586,14 +1015,15 @@ void StatusBar::update_completions()
     auto command_name = ak_string_from_qstring(command_text);
     auto const* command = find_browser_command(command_name);
     if (!command) {
-        hide_completions();
+        hide_rows();
         return;
     }
 
     switch (command->argument) {
     case BrowserCommand::Argument::Location: {
-        if (argument.trimmed().isEmpty()) {
-            hide_completions();
+        auto query = argument.trimmed();
+        if (query.isEmpty()) {
+            hide_rows();
             return;
         }
         if (!m_suggestion_provider) {
@@ -601,36 +1031,53 @@ void StatusBar::update_completions()
             m_suggestion_provider = make<SuggestionProvider>(is_private);
         }
         auto query_id = m_suggestion_query_id;
-        m_suggestion_provider->on_suggestions = [this, query_id, command_text](WebView::AutocompleteQueryID id, Vector<WebView::AutocompleteSuggestion> suggestions, WebView::AutocompleteResultKind) {
+        auto header = command->name == "tabopen"sv ? QStringLiteral("Open in a new tab") : QStringLiteral("Open");
+        m_suggestion_provider->on_suggestions = [this, query_id, command_text, query, header](WebView::AutocompleteQueryID id, Vector<WebView::AutocompleteSuggestion> suggestions, WebView::AutocompleteResultKind) {
             if (id != query_id || query_id != m_suggestion_query_id || !m_command_line_open)
                 return;
-            Vector<Completion> completions;
+            auto const& panel = Theme::panel();
+            Vector<StatusBarRow> rows;
             for (auto const& suggestion : suggestions) {
                 // NB: Choosing a search engine needs the address field's own popover.
                 if (suggestion.source == WebView::AutocompleteSuggestionSource::ChooseSearchEngine)
                     continue;
                 auto suggestion_text = qstring_from_ak_string(suggestion.text);
                 auto is_search = suggestion.source == WebView::AutocompleteSuggestionSource::Search;
-                Completion completion;
-                completion.title = suggestion.title.has_value() && !suggestion.title->is_empty() ? qstring_from_ak_string(*suggestion.title) : suggestion_text;
-                completion.detail = is_search ? QStringLiteral("Search") : suggestion_text;
-                completion.text = command_text + ' ' + suggestion_text;
-                completion.destination_kind = is_search ? WebView::OmniboxDestinationKind::Search : WebView::OmniboxDestinationKind::URL;
-                completions.append(AK::move(completion));
+                auto has_title = suggestion.title.has_value() && !suggestion.title->is_empty();
+
+                StatusBarRow row;
+                row.title = has_title ? qstring_from_ak_string(*suggestion.title) : suggestion_text;
+                if (is_search)
+                    row.detail = suggestion.subtitle.has_value() ? qstring_from_ak_string(*suggestion.subtitle) : QStringLiteral("Search");
+                else if (suggestion.source == WebView::AutocompleteSuggestionSource::Bookmark)
+                    row.detail = qformatted("Bookmark   ·   {}", suggestion_text);
+                else if (has_title)
+                    row.detail = suggestion_text;
+                row.title_matches = substring_positions(query, row.title);
+                row.detail_matches = substring_positions(query, row.detail);
+                if (is_search)
+                    row.icon = create_chrome_icon(ChromeIcon::Search, panel.muted);
+                else if (auto icon = icon_from_png(suggestion.favicon_png); !icon.isNull())
+                    row.icon = icon;
+                else
+                    row.icon = create_chrome_icon(ChromeIcon::Globe, panel.muted);
+                row.text = command_text + ' ' + suggestion_text;
+                row.destination_kind = is_search ? WebView::OmniboxDestinationKind::Search : WebView::OmniboxDestinationKind::URL;
+                rows.append(AK::move(row));
             }
-            show_completions(AK::move(completions));
+            show_rows(PanelContent::Completions, AK::move(rows), header, completion_footer());
         };
-        m_suggestion_provider->query(query_id, ak_string_from_qstring(argument.trimmed()), MAX_LOCATION_COMPLETIONS);
+        m_suggestion_provider->query(query_id, ak_string_from_qstring(query), MAX_LOCATION_COMPLETIONS);
         return;
     }
     case BrowserCommand::Argument::Tab: {
         auto* window = m_tab ? m_tab->browser_window() : nullptr;
         if (!window) {
-            hide_completions();
+            hide_rows();
             return;
         }
         auto needle = argument.trimmed();
-        Vector<Completion> completions;
+        Vector<StatusBarRow> rows;
         for (int i = 0; i < window->tab_count(); ++i) {
             auto* tab = window->tab_at(i);
             if (!tab)
@@ -638,67 +1085,161 @@ void StatusBar::update_completions()
             auto number = QString::number(i + 1);
             auto title = tab->title();
             auto url = qstring_from_ak_string(tab->url().serialize());
-            if (!needle.isEmpty() && !number.startsWith(needle) && !title.contains(needle, Qt::CaseInsensitive) && !url.contains(needle, Qt::CaseInsensitive))
+            auto title_match = fuzzy_match(needle, title);
+            auto url_positions = substring_positions(needle, url);
+            if (!needle.isEmpty() && !number.startsWith(needle) && !title_match.has_value() && url_positions.is_empty())
                 continue;
-            completions.append({ .title = qformatted("{}: {}", number, title), .detail = url, .text = command_text + ' ' + number, .destination_kind = {} });
+
+            StatusBarRow row;
+            row.title = title.isEmpty() ? url : title;
+            if (title_match.has_value() && !title.isEmpty())
+                row.title_matches = title_match->positions;
+            row.detail = url;
+            row.detail_matches = url_positions;
+            row.icon = tab->tab_icon();
+            row.keys = { number };
+            row.text = command_text + ' ' + number;
+            rows.append(AK::move(row));
         }
-        show_completions(AK::move(completions));
+        show_rows(PanelContent::Completions, AK::move(rows), QStringLiteral("Tabs"), completion_footer());
+        return;
+    }
+    case BrowserCommand::Argument::Binding: {
+        auto needle = argument.trimmed();
+        struct Scored {
+            StatusBarRow row;
+            int score;
+        };
+        Vector<Scored> scored;
+        for (auto const& mapping : current_vim_config().mappings) {
+            auto keys = qstring_from_ak_string(mapping.key);
+            auto description = qstring_from_ak_string(describe_vim_binding(mapping.value));
+            auto key_match = needle.isEmpty() || keys.startsWith(needle);
+            auto description_match = fuzzy_match(needle, description);
+            if (!key_match && !description_match.has_value())
+                continue;
+
+            StatusBarRow row;
+            row.title = keys;
+            row.detail = description;
+            if (!needle.isEmpty() && key_match) {
+                for (int i = 0; i < needle.size(); ++i)
+                    row.title_matches.append(i);
+            } else if (description_match.has_value()) {
+                row.detail_matches = description_match->positions;
+            }
+            // NB: Choosing a key that the browser runs runs its command. The engine's own, such as scrolling, are
+            //     only listed.
+            auto const* bound_command = find_browser_command(mapping.value.command);
+            row.text = bound_command ? qstring_from_ak_string(bound_command->name) : m_typed_text;
+            if (bound_command && !mapping.value.argument.is_empty())
+                row.text = row.text + ' ' + qstring_from_ak_string(mapping.value.argument);
+            auto score = key_match ? 10000 : description_match->score;
+            scored.append({ AK::move(row), score });
+        }
+        quick_sort(scored, [](auto const& a, auto const& b) {
+            if (a.score != b.score)
+                return a.score > b.score;
+            return a.row.title < b.row.title;
+        });
+        Vector<StatusBarRow> rows;
+        for (auto& entry : scored)
+            rows.append(AK::move(entry.row));
+        show_rows(PanelContent::Completions, AK::move(rows), QStringLiteral("Vim keys"),
+            QStringLiteral("Type keys or words to filter   ·   Enter runs the browser's commands   ·   ~/.config/Ladybird/vimrc changes them"),
+            TitlesAreKeys::Yes);
         return;
     }
     case BrowserCommand::Argument::None:
     case BrowserCommand::Argument::Text:
-        hide_completions();
+        hide_rows();
         return;
     }
 }
 
-void StatusBar::show_completions(Vector<Completion> completions)
+// While keys toward a command are typed, the keys that may follow them are listed, as which-key does in editors.
+void StatusBar::update_key_hints()
 {
-    m_completions = AK::move(completions);
-    m_selected_completion = {};
-    if (m_completions.is_empty()) {
-        hide_completions();
+    if (m_command_line_open || m_panel_content == PanelContent::Completions)
+        return;
+
+    auto* tab = m_tab && m_tab->is_loaded() ? m_tab.data() : nullptr;
+    // NB: A count alone, as the 5 of 5j, leads to every key, so it brings up no hints.
+    auto prefix = tab ? tab->vim_keys() : QString {};
+    auto mode = tab ? tab->vim_mode() : WebView::VimKeysMode::Normal;
+
+    if (!isVisible() || prefix.isEmpty() || mode == WebView::VimKeysMode::Hints) {
+        if (m_panel_content == PanelContent::KeyHints)
+            hide_rows();
         return;
     }
 
-    m_completion_list->clear();
-    for (auto const& completion : m_completions) {
-        auto* item = new QListWidgetItem(completion.title, m_completion_list);
-        item->setData(COMPLETION_DETAIL_ROLE, completion.detail);
+    Vector<StatusBarRow> rows;
+    for (auto const& mapping : current_vim_config().mappings) {
+        auto mapping_keys = qstring_from_ak_string(mapping.key);
+        if (!mapping_keys.startsWith(prefix) || mapping_keys == prefix)
+            continue;
+        StatusBarRow row;
+        row.title = mapping_keys;
+        for (int i = 0; i < prefix.size(); ++i)
+            row.title_matches.append(i);
+        row.detail = qstring_from_ak_string(describe_vim_binding(mapping.value));
+        rows.append(AK::move(row));
     }
-    position_completions();
-    m_completion_list->show();
-    m_completion_list->raise();
+    quick_sort(rows, [](auto const& a, auto const& b) { return a.title < b.title; });
+    if (rows.is_empty()) {
+        hide_rows();
+        return;
+    }
+    auto typed = tab->vim_count() != 0 ? QString::number(tab->vim_count()) + prefix : prefix;
+    show_rows(PanelContent::KeyHints, AK::move(rows), typed + QStringLiteral(" …"), QStringLiteral("Type a key to go on   ·   Esc cancel"));
+}
+
+void StatusBar::show_rows(PanelContent content, Vector<StatusBarRow> rows, QString header, QString footer, TitlesAreKeys titles_are_keys)
+{
+    m_rows = AK::move(rows);
+    m_selected_row = {};
+    if (m_rows.is_empty()) {
+        hide_rows();
+        return;
+    }
+    m_panel_content = content;
+    auto rows_show_keys = content == PanelContent::KeyHints || titles_are_keys == TitlesAreKeys::Yes;
+    m_panel->set_rows(m_rows, AK::move(header), AK::move(footer), content == PanelContent::Completions, rows_show_keys);
+    position_panel();
+    m_panel->show();
+    m_panel->raise();
     set_suggestions_over_page(true);
 }
 
-void StatusBar::hide_completions()
+void StatusBar::hide_rows()
 {
-    m_completions.clear();
-    m_selected_completion = {};
-    m_completion_list->clear();
-    m_completion_list->hide();
+    m_rows.clear();
+    m_selected_row = {};
+    m_panel_content = PanelContent::None;
+    m_panel->hide();
     set_suggestions_over_page(false);
 }
 
-void StatusBar::position_completions()
+void StatusBar::position_panel()
 {
-    if (!m_completion_list || m_completions.is_empty())
+    if (!m_panel || m_panel_content == PanelContent::None)
         return;
-    auto rows = min(static_cast<int>(m_completions.size()), MAX_VISIBLE_COMPLETIONS);
-    auto height = rows * COMPLETION_ROW_HEIGHT + 2;
     auto top_left = mapTo(&m_tab_widget, QPoint(0, 0));
-    m_completion_list->setGeometry(top_left.x(), top_left.y() - height, width(), height);
+    auto margin = 8;
+    auto panel_width = min(width() - 2 * margin, PANEL_MAX_WIDTH);
+    auto panel_height = m_panel->preferred_height();
+    m_panel->setGeometry(top_left.x() + margin, top_left.y() - PANEL_GAP - panel_height, max(0, panel_width), panel_height);
 }
 
 void StatusBar::select_completion(int offset)
 {
-    if (m_completions.is_empty())
+    if (m_panel_content != PanelContent::Completions || m_rows.is_empty())
         return;
 
     // NB: Stepping past either end comes back to the text as typed.
-    auto count = static_cast<int>(m_completions.size());
-    int index = m_selected_completion.has_value() ? static_cast<int>(*m_selected_completion) : -1;
+    auto count = static_cast<int>(m_rows.size());
+    int index = m_selected_row.has_value() ? static_cast<int>(*m_selected_row) : -1;
     index += offset;
     if (index >= count)
         index = -1;
@@ -706,17 +1247,15 @@ void StatusBar::select_completion(int offset)
         index = count - 1;
 
     if (index < 0) {
-        m_selected_completion = {};
-        m_completion_list->clearSelection();
-        m_completion_list->setCurrentRow(-1);
+        m_selected_row = {};
+        m_panel->set_selected_row({});
         m_command_line->setText(m_typed_text);
         return;
     }
 
-    m_selected_completion = static_cast<size_t>(index);
-    m_completion_list->setCurrentRow(index);
-    m_completion_list->scrollToItem(m_completion_list->item(index));
-    m_command_line->setText(m_completions[index].text);
+    m_selected_row = static_cast<size_t>(index);
+    m_panel->set_selected_row(m_selected_row);
+    m_command_line->setText(m_rows[index].text);
 }
 
 void StatusBar::step_through_history(int offset)
@@ -740,8 +1279,8 @@ void StatusBar::run_command_line()
     auto text = m_command_line->text().trimmed();
 
     Optional<WebView::OmniboxDestinationKind> destination_kind;
-    if (m_selected_completion.has_value() && m_completions[*m_selected_completion].text.trimmed() == text)
-        destination_kind = m_completions[*m_selected_completion].destination_kind;
+    if (m_selected_row.has_value() && *m_selected_row < m_rows.size() && m_rows[*m_selected_row].text.trimmed() == text)
+        destination_kind = m_rows[*m_selected_row].destination_kind;
 
     QPointer<Tab> tab = m_tab;
     close_command_line();
@@ -767,13 +1306,16 @@ void StatusBar::run_command_line()
     }
 
     auto command_name = ak_string_from_qstring(name);
-    if (!run_browser_command(*tab, command_name, ak_string_from_qstring(argument), count, destination_kind))
-        show_message(qformatted("Not a command: {}", name));
+    if (run_browser_command(*tab, command_name, ak_string_from_qstring(argument), count, destination_kind))
+        return;
+
+    // NB: Text that is no command, such as an address or words to search for, is opened as "open" would open it.
+    run_browser_command(*tab, "open"sv, ak_string_from_qstring(text), 1);
 }
 
 void StatusBar::set_suggestions_over_page(bool over_page)
 {
-    // NB: Whatever presents the page above Qt's painting steps aside while the list lies over it.
+    // NB: Whatever presents the page above Qt's painting steps aside while the panel lies over it.
     if (m_tab_with_suggestions_over_page && m_tab_with_suggestions_over_page->is_loaded() && (!over_page || m_tab_with_suggestions_over_page != m_tab)) {
         m_tab_with_suggestions_over_page->view().set_suggestions_over_page(false);
         m_tab_with_suggestions_over_page = nullptr;

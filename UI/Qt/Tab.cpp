@@ -318,6 +318,11 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     // NB: The commands come only while this tab's page handles a key press, so this tab is the current one.
     view().on_vim_command = [this](String const& command, String const& argument, u32 count) {
+        // NB: The Hub has read the vimrc again for the pages, and passes this on so the keys listed here match theirs.
+        if (command == "reloadVimrc"sv) {
+            reload_vim_config();
+            return;
+        }
         if (!run_browser_command(*this, command, argument, count))
             warnln("vimrc: unknown command '{}'", command);
     };

@@ -13,27 +13,45 @@
 #include <LibWebView/OmniboxEngagement.h>
 #include <LibWebView/Settings.h>
 
+#include <QIcon>
 #include <QList>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 class QLabel;
 class QLineEdit;
-class QListWidget;
 class QTimer;
 
 namespace Ladybird {
 
+class CompletionPanel;
 class ElidedLabel;
 class SuggestionProvider;
 class Tab;
 class TabWidget;
 
+// A row of the list above the status bar: a completion of the command line, or a key that continues the keys typed.
+struct StatusBarRow {
+    QString title;
+    QString detail;
+    // Keys bound to it, shown at the end of the row.
+    QStringList keys;
+    QIcon icon;
+    // The characters of the title and of the detail that match what was typed, which stand out.
+    Vector<int> title_matches;
+    Vector<int> detail_matches;
+    // The command line's text once the row is chosen.
+    QString text;
+    // For a location, where it goes.
+    Optional<WebView::OmniboxDestinationKind> destination_kind;
+};
+
 // A slim bar under the page, in the manner of vim's status line. It shows the vim mode of the current tab's page, the
 // keys typed toward a command, the hovered link or the page's address, and whether the page loads, its zoom and its
 // place among the tabs. It also holds a command line for the browser's commands, opened with ":" or "o", whose
-// completions are listed above it.
+// completions are listed above it, and lists the keys that may follow the keys typed so far.
 class StatusBar final
     : public QWidget
     , public WebView::SettingsObserver {
@@ -74,21 +92,24 @@ private:
     virtual void browsing_behavior_changed() override;
     void read_vim_keys_setting();
 
-    struct Completion {
-        QString title;
-        QString detail;
-        // The command line's text once the completion is chosen.
-        QString text;
-        // For a location, where it goes.
-        Optional<WebView::OmniboxDestinationKind> destination_kind;
+    enum class PanelContent : u8 {
+        None,
+        Completions,
+        KeyHints,
     };
 
     void update_status();
     void update_style();
     void update_completions();
-    void show_completions(Vector<Completion>);
-    void hide_completions();
-    void position_completions();
+    void update_key_hints();
+    // Whether the rows' titles are keys, which are drawn as keys are.
+    enum class TitlesAreKeys : u8 {
+        No,
+        Yes,
+    };
+    void show_rows(PanelContent, Vector<StatusBarRow>, QString header, QString footer, TitlesAreKeys = TitlesAreKeys::No);
+    void hide_rows();
+    void position_panel();
     void select_completion(int offset);
     void step_through_history(int offset);
     void run_command_line();
@@ -113,9 +134,10 @@ private:
     QLineEdit* m_command_line { nullptr };
     bool m_command_line_open { false };
 
-    QListWidget* m_completion_list { nullptr };
-    Vector<Completion> m_completions;
-    Optional<size_t> m_selected_completion;
+    CompletionPanel* m_panel { nullptr };
+    PanelContent m_panel_content { PanelContent::None };
+    Vector<StatusBarRow> m_rows;
+    Optional<size_t> m_selected_row;
     // The text as the user typed it, which stepping back past the first completion returns to.
     QString m_typed_text;
 

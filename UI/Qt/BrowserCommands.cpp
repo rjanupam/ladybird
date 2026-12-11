@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/QuickSort.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWebView/Omnibox.h>
 #include <LibWebView/URL.h>
@@ -67,6 +68,8 @@ static constexpr StringView s_new_window_aliases[] = { "window"sv, "winopen"sv }
 static constexpr StringView s_private_window_aliases[] = { "private"sv };
 static constexpr StringView s_toolbar_vim[] = { "toggleToolbar"sv };
 static constexpr StringView s_status_bar_vim[] = { "toggleStatusBar"sv };
+static constexpr StringView s_help_aliases[] = { "?"sv, "h"sv };
+static constexpr StringView s_help_vim[] = { "showHelp"sv };
 static constexpr StringView s_quit_aliases[] = { "qa"sv, "qall"sv };
 
 static constexpr BrowserCommand s_commands[] = {
@@ -109,6 +112,7 @@ static constexpr BrowserCommand s_commands[] = {
     { "sidebar"sv, {}, {}, "Show or hide the sidebar"sv },
     { "toolbar"sv, {}, s_toolbar_vim, "Show or hide the toolbar"sv },
     { "statusbar"sv, {}, s_status_bar_vim, "Show or hide the status bar"sv },
+    { "help"sv, s_help_aliases, s_help_vim, "List the vim keys"sv, Argument::Binding },
     { "quit-browser"sv, s_quit_aliases, {}, "Quit the browser"sv },
 };
 
@@ -132,6 +136,49 @@ BrowserCommand const* find_browser_command(StringView name)
         }
     }
     return nullptr;
+}
+
+// NB: The Hub reads the same vimrc for the pages, at the same times: once, and again for "gr", which it passes on.
+static Optional<WebView::VimConfig> s_vim_config;
+
+WebView::VimConfig const& current_vim_config()
+{
+    if (!s_vim_config.has_value())
+        reload_vim_config();
+    return *s_vim_config;
+}
+
+void reload_vim_config()
+{
+    auto text = WebView::VimConfig::read_user_config();
+    s_vim_config = WebView::VimConfig::parse(text.is_error() ? StringView {} : text.value().bytes_as_string_view());
+}
+
+Vector<String> vim_keys_for_command(BrowserCommand const& command)
+{
+    Vector<String> keys;
+    for (auto const& mapping : current_vim_config().mappings) {
+        if (find_browser_command(mapping.value.command) == &command && mapping.value.argument.is_empty())
+            keys.append(mapping.key);
+    }
+    quick_sort(keys, [](auto const& a, auto const& b) {
+        if (a.bytes().size() != b.bytes().size())
+            return a.bytes().size() < b.bytes().size();
+        return a.bytes_as_string_view() < b.bytes_as_string_view();
+    });
+    return keys;
+}
+
+String describe_vim_binding(WebView::VimBinding const& binding)
+{
+    if (auto const* engine_command = WebView::find_vim_engine_command(binding.command))
+        return MUST(String::from_utf8(engine_command->description));
+    if (auto const* command = find_browser_command(binding.command)) {
+        if (command->name == "reload"sv && binding.argument == "hard"sv)
+            return "Reload the page without the cache"_string;
+        return MUST(String::from_utf8(command->description));
+    }
+    return binding.command;
 }
 
 ResolvedLocation resolve_location(String input, Optional<WebView::OmniboxDestinationKind> destination_kind)
@@ -330,6 +377,8 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
         toggle_appearance(&WebView::Appearance::hide_toolbar);
     } else if (command_name == "statusbar"sv) {
         toggle_appearance(&WebView::Appearance::show_status_bar);
+    } else if (command_name == "help"sv) {
+        open_command_line(QStringLiteral("help ") + qstring_from_ak_string(argument));
     } else if (command_name == "quit-browser"sv) {
         trigger(application.quit_action());
     } else {

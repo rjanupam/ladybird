@@ -437,11 +437,10 @@ void View::forward_callbacks_to_ui(bool is_tab)
     };
 
     on_vim_command = [this](String const& command, String const& argument, u32 count) {
-        // NB: The vimrc is read here, where the pages get it from, so the views here read it again.
-        if (command == "reloadVimrc"sv) {
+        // NB: The vimrc is read here, where the pages get it from, so the views here read it again. The UI then reads
+        //     it again too, for the keys it lists.
+        if (command == "reloadVimrc"sv)
             WebView::ViewImplementation::reload_vim_config();
-            return;
-        }
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();
             ui->async_view_vim_command(view_id(), command, argument, count);
