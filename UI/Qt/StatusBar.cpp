@@ -428,8 +428,11 @@ static QColor current_tab_fill(Theme::ChromeColors const& chrome)
 }
 
 // The window's tabs as tmux lists its windows: a number and a title each, with the current one raised. Where they don't
-// all fit, those nearest the current one show, and the count of the others stands at either end. A click selects a tab,
-// a middle click closes it, and the wheel steps through them.
+// all fit, those nearest the current one show, and the count of the others stands at either end. A click selects a tab
+// and a middle click closes it. The wheel, or a click on a count, scrolls the list to the tabs out of sight, and the list
+// comes back to the current tab once another is selected.
+// NB: The wheel never switches tabs, as the bar lies right under the page, where a scroll of the page that goes a little
+//     too far would land.
 class StatusBarTabs final : public QWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -438,12 +441,17 @@ public:
         : QWidget(parent)
         , m_tab_widget(tab_widget)
     {
+        // NB: The list is no place to move the window from, as the window would take its clicks for a drag.
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-        setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
     }
 
     void refresh()
     {
+        // NB: Once another tab is selected, the list follows it again, however it was scrolled.
+        if (auto current = m_tab_widget.current_index(); current != m_followed_tab) {
+            m_followed_tab = current;
+            m_first_tab = {};
+        }
         updateGeometry();
         update();
     }
@@ -522,9 +530,24 @@ protected:
     virtual void mousePressEvent(QMouseEvent* event) override
     {
         auto* window = as_if<BrowserWindow>(this->window());
-        auto index = segment_at(event->position().toPoint());
+        auto position = event->position().toPoint();
+
+        // A click on a count of the tabs out of sight scrolls them into sight, a list's width at a time.
+        auto layout = lay_out();
+        if (event->button() == Qt::LeftButton && !layout.segments.is_empty()) {
+            auto shown = static_cast<int>(layout.segments.size());
+            if (layout.hidden_before > 0 && position.x() < TAB_OVERFLOW_WIDTH) {
+                event->accept();
+                return scroll_to(layout.segments.first().index - shown);
+            }
+            if (layout.hidden_after > 0 && position.x() >= layout.end && position.x() < layout.end + TAB_OVERFLOW_WIDTH) {
+                event->accept();
+                return scroll_to(layout.segments.last().index + 1);
+            }
+        }
+
+        auto index = segment_at(position);
         if (!window || !index.has_value()) {
-            // NB: The space between the tabs moves the window, as the tab strip's does.
             event->ignore();
             return;
         }
@@ -537,17 +560,28 @@ protected:
 
     virtual void wheelEvent(QWheelEvent* event) override
     {
-        auto* window = as_if<BrowserWindow>(this->window());
-        if (!window)
-            return;
         event->accept();
-        if (event->angleDelta().y() > 0)
-            window->open_previous_tab();
-        else if (event->angleDelta().y() < 0)
-            window->open_next_tab();
+        auto layout = lay_out();
+        if (layout.segments.is_empty() || (layout.hidden_before == 0 && layout.hidden_after == 0))
+            return;
+
+        // NB: A wheel turned either way, or a touchpad swiped sideways, scrolls the list a tab at a time. Up and left go
+        //     back toward the first tab.
+        m_wheel_delta += event->angleDelta().x() != 0 ? event->angleDelta().x() : event->angleDelta().y();
+        auto steps = m_wheel_delta / 120;
+        if (steps == 0)
+            return;
+        m_wheel_delta -= steps * 120;
+        scroll_to(layout.segments.first().index - steps);
     }
 
 private:
+    void scroll_to(int first_tab)
+    {
+        m_first_tab = clamp(first_tab, 0, max(0, m_tab_widget.count() - 1));
+        update();
+    }
+
     struct Segment {
         int index { 0 };
         QRect rect;
@@ -598,7 +632,28 @@ private:
 
         int first = 0;
         int last = count - 1;
-        if (total > width()) {
+        if (total > width() && m_first_tab.has_value()) {
+            // Scrolled by hand, the list starts at the tab scrolled to, and shows as many after it as fit. It doesn't
+            // start so late that room is left over at its end.
+            first = min(*m_first_tab, count - 1);
+            while (first > 0) {
+                int used = TAB_OVERFLOW_WIDTH;
+                for (int i = first - 1; i < count; ++i)
+                    used += widths[i] + TAB_GAP;
+                if (used > width())
+                    break;
+                --first;
+            }
+            int used = first > 0 ? TAB_OVERFLOW_WIDTH : 0;
+            last = first;
+            used += widths[first] + TAB_GAP;
+            while (last + 1 < count) {
+                auto room_for_count = last + 2 < count ? TAB_OVERFLOW_WIDTH : 0;
+                if (used + widths[last + 1] + TAB_GAP + room_for_count > width())
+                    break;
+                used += widths[++last] + TAB_GAP;
+            }
+        } else if (total > width()) {
             first = current;
             last = current;
             int used = widths[current] + TAB_GAP;
@@ -640,6 +695,10 @@ private:
     }
 
     TabWidget& m_tab_widget;
+    // Where the list was scrolled to by hand, if it was, rather than following the current tab.
+    Optional<int> m_first_tab;
+    int m_followed_tab { -1 };
+    int m_wheel_delta { 0 };
 };
 
 // The bar
