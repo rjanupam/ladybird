@@ -83,6 +83,7 @@ set(SOURCES
     WebDriver/UserPrompt.cpp
     WebExtensions/MatchPatternSet.cpp
     WebView/AccessibilityNodeData.cpp
+    WebView/VimConfig.cpp
     WebAuthentication/AuthenticatorMessages.cpp
     WebView/ConsoleOutputBuffer.cpp
     WebView/HostDisplay.cpp
