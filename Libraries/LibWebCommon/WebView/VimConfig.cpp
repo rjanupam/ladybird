@@ -34,6 +34,7 @@ map R reload hard
 map H goBack
 map L goForward
 map gi focusInput
+map gh nextScrollArea
 map f LinkHints.activateMode
 map F LinkHints.activateModeToOpenInNewTab
 map yf LinkHints.activateModeToCopyLinkUrl
@@ -120,6 +121,7 @@ static constexpr VimEngineCommandInfo s_engine_commands[] = {
     { VimEngineCommand::EnterInsertMode, "enterInsertMode"sv, "Insert mode: keys go to the page until Escape"sv },
     { VimEngineCommand::PassNextKey, "passNextKey"sv, "Pass the next key to the page"sv },
     { VimEngineCommand::FocusInput, "focusInput"sv, "Focus a text field"sv },
+    { VimEngineCommand::NextScrollArea, "nextScrollArea"sv, "Choose the next area the keys scroll"sv },
     { VimEngineCommand::LinkHints, "LinkHints.activateMode"sv, "Follow a link"sv },
     { VimEngineCommand::LinkHintsToOpenInNewTab, "LinkHints.activateModeToOpenInNewTab"sv, "Open a link in a background tab"sv },
     { VimEngineCommand::LinkHintsToOpenInNewForegroundTab, "LinkHints.activateModeToOpenInNewForegroundTab"sv, "Open a link in a new tab"sv },

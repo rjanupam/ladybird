@@ -58,6 +58,18 @@ VimMode::VimMode(ConnectionFromClient& connection)
             return stop_scroll_repeat();
         run_command(*page, state.value(), m_scroll_repeat_binding, m_scroll_repeat_count, m_scroll_repeat_key);
     });
+    m_flash_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(600), [this] {
+        auto document = m_flash_document.ptr();
+        m_flash_document = nullptr;
+        if (!document || !document->vim_hint_overlay().has_value())
+            return;
+        auto overlay = document->vim_hint_overlay().value();
+        overlay.highlight = {};
+        if (overlay.hints.is_empty())
+            document->set_vim_hint_overlay({});
+        else
+            document->set_vim_hint_overlay(move(overlay));
+    });
     set_config({});
 }
 
@@ -406,8 +418,18 @@ void VimMode::run_command(Web::Page& page, PageState& state, Binding const& bind
         Optional<int> distance;
         if (is_by_step)
             distance = m_config.scroll_step * static_cast<int>(min(count, 100u));
-        if (auto navigable = navigable_for_keys(page))
-            navigable->event_handler().perform_navigation_scroll(scroll, key, distance);
+        auto navigable = navigable_for_keys(page);
+        if (!navigable)
+            return;
+        auto& event_handler = navigable->event_handler();
+        auto area_before = event_handler.navigation_scroll_area();
+        event_handler.perform_navigation_scroll(scroll, key, distance);
+        // NB: The keys found an area to scroll on their own, which is shown, as it may not be the one meant.
+        if (auto area = event_handler.navigation_scroll_area(); area && area != area_before) {
+            auto areas = event_handler.navigation_scroll_areas();
+            auto index = areas.find_first_index_if([&](auto const& candidate) { return candidate.ptr() == area.ptr(); });
+            flash_scroll_area(page, *area, index.value_or(0), areas.size());
+        }
     };
 
     switch (engine_command->command) {
@@ -447,6 +469,8 @@ void VimMode::run_command(Web::Page& page, PageState& state, Binding const& bind
         else
             enter_hint_mode(page, state, HintAction::FocusInput);
         return;
+    case VimEngineCommand::NextScrollArea:
+        return choose_next_scroll_area(page, count);
     case VimEngineCommand::LinkHints:
         return enter_hint_mode(page, state, HintAction::Click);
     case VimEngineCommand::LinkHintsToOpenInNewTab:
@@ -585,6 +609,78 @@ void VimMode::focus_input(Web::Page& page, u32 count)
     Web::HTML::run_focusing_steps(inputs[index]);
 }
 
+// Scroll areas
+
+// A few words for an element: its tag, with its ID or else its first class.
+static String describe_element(Web::DOM::Element const& element)
+{
+    StringBuilder builder;
+    builder.append(MUST(element.lowercased_local_name().view().to_utf8()));
+    if (auto id = element.get_attribute(Web::HTML::AttributeNames::id); id.has_value() && !id->is_empty()) {
+        builder.appendff("#{}", id->to_utf8());
+    } else if (auto class_name = element.get_attribute(Web::HTML::AttributeNames::class_); class_name.has_value()) {
+        auto classes = class_name->to_utf8();
+        auto first_class = classes.bytes_as_string_view().trim_whitespace().split_view(' ');
+        if (!first_class.is_empty())
+            builder.appendff(".{}", first_class.first());
+    }
+    return builder.to_string_without_validation();
+}
+
+void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect)
+{
+    if (auto previous = m_flash_document.ptr(); previous && previous.ptr() != &document) {
+        if (auto overlay = previous->vim_hint_overlay(); overlay.has_value()) {
+            overlay->highlight = {};
+            previous->set_vim_hint_overlay(overlay->hints.is_empty() ? Optional<Web::Painting::VimHintOverlay> {} : overlay);
+        }
+    }
+    auto overlay = document.vim_hint_overlay().value_or({});
+    overlay.highlight = rect;
+    document.set_vim_hint_overlay(move(overlay));
+    m_flash_document = document;
+    m_flash_timer->restart();
+}
+
+void VimMode::flash_scroll_area(Web::Page& page, Web::DOM::Element& area, size_t index, size_t count)
+{
+    auto& document = area.document();
+    auto navigable = document.navigable();
+    if (!navigable)
+        return;
+    auto viewport = visible_viewport(*navigable);
+    auto is_viewport = &area == document.document_element();
+    flash(document, is_viewport ? viewport : area.get_bounding_client_rect().intersected(viewport));
+    auto name = is_viewport ? "the page"_string : describe_element(area);
+    send_command(page, "echo"sv, MUST(String::formatted("Scrolling {}   {}/{}", name, index + 1, count)), 1);
+}
+
+// The areas the keys can scroll go round, from the one they scroll now. A count chooses one by its place.
+void VimMode::choose_next_scroll_area(Web::Page& page, u32 count)
+{
+    auto navigable = navigable_for_keys(page);
+    if (!navigable || !navigable->active_document())
+        return;
+    auto& event_handler = navigable->event_handler();
+    auto areas = event_handler.navigation_scroll_areas();
+    if (areas.is_empty()) {
+        send_command(page, "echo"sv, "Nothing here scrolls"_string, 1);
+        return;
+    }
+
+    Optional<size_t> current;
+    if (auto area = event_handler.navigation_scroll_area())
+        current = areas.find_first_index_if([&](auto const& candidate) { return candidate.ptr() == area.ptr(); });
+    size_t index = 0;
+    if (count > 1)
+        index = min<size_t>(count, areas.size()) - 1;
+    else if (current.has_value())
+        index = (*current + 1) % areas.size();
+
+    event_handler.set_navigation_scroll_area(areas[index]);
+    flash_scroll_area(page, areas[index], index, areas.size());
+}
+
 // Link hints
 
 void VimMode::enter_hint_mode(Web::Page& page, PageState& state, HintAction action)
@@ -694,7 +790,7 @@ void VimMode::show_hints(PageState& state)
     auto document = state.hint_document.ptr();
     if (!document)
         return;
-    Web::Painting::VimHintOverlay overlay { .hints = {}, .typed_length = state.typed_hint.bytes().size() };
+    Web::Painting::VimHintOverlay overlay { .hints = {}, .typed_length = state.typed_hint.bytes().size(), .highlight = {} };
     for (auto const& hint : state.hints) {
         if (hint.label.starts_with_bytes(state.typed_hint))
             overlay.hints.append({ .rect = hint.rect, .label = hint.label.to_ascii_uppercase() });

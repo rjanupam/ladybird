@@ -1559,6 +1559,7 @@ public:
 
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
     void set_vim_hint_overlay(Optional<Painting::VimHintOverlay>);
+    Optional<Painting::VimHintOverlay> const& vim_hint_overlay() const { return m_vim_hint_overlay; }
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;

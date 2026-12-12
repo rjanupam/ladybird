@@ -494,7 +494,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             .text_byte_count = inspector_highlight_label_text.length(),
         };
     }
-    if (overlay_inputs.vim_hints && !overlay_inputs.vim_hints->hints.is_empty()) {
+    if (overlay_inputs.vim_hints && (!overlay_inputs.vim_hints->hints.is_empty() || overlay_inputs.vim_hints->highlight.has_value())) {
         StringBuilder labels;
         for (auto const& hint : overlay_inputs.vim_hints->hints) {
             storage.vim_hints.append({ .rect = hint.rect, .label_offset = labels.length(), .label_byte_count = hint.label.bytes().size() });
@@ -509,6 +509,8 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             .labels = reinterpret_cast<u8 const*>(storage.vim_hint_labels.characters()),
             .labels_byte_count = storage.vim_hint_labels.length(),
             .typed_length = overlay_inputs.vim_hints->typed_length,
+            .has_highlight = overlay_inputs.vim_hints->highlight.has_value(),
+            .highlight = overlay_inputs.vim_hints->highlight.value_or({}),
         };
     }
     inputs.device_viewport_rect = device_viewport_rect;

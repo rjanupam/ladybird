@@ -86,7 +86,7 @@ public:
     // Whether the bar shows the link under the pointer, so the page need not.
     bool shows_hovered_links() const;
 
-    // A note shown in place of the address for a moment, such as an unknown command.
+    // A note shown in place of the address for a moment, such as the area the vim keys now scroll.
     void show_message(QString const&);
 
 protected:

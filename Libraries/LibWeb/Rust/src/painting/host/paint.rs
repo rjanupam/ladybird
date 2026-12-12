@@ -231,7 +231,7 @@ impl FfiRecordingInputs {
                 .caret_debug_rect
                 .has_value
                 .then(|| self.caret_debug_rect.value.into()),
-            vim_hints: (self.vim_hints.hint_count != 0).then(|| {
+            vim_hints: (self.vim_hints.hint_count != 0 || self.vim_hints.has_highlight).then(|| {
                 // SAFETY: The caller lends the hints and the bytes of their labels, and supplies live fonts for them.
                 let (hints, labels, fonts) = unsafe {
                     (
@@ -252,6 +252,7 @@ impl FfiRecordingInputs {
                         })
                         .collect(),
                     typed_length: self.vim_hints.typed_length,
+                    highlight: self.vim_hints.has_highlight.then(|| self.vim_hints.highlight.into()),
                     fonts,
                 }
             }),
@@ -341,7 +342,8 @@ pub struct FfiVimHint {
 }
 
 /// The link hints of the vim keys, with their labels as UTF-8 live for the recording call. The first `typed_length`
-/// bytes of each label have been typed so far. The fonts are null unless there are hints.
+/// bytes of each label have been typed so far. A highlighted rectangle is outlined. The fonts are null unless there are
+/// hints or a highlight.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct FfiVimHints {
@@ -351,6 +353,8 @@ pub struct FfiVimHints {
     pub labels: *const u8,
     pub labels_byte_count: usize,
     pub typed_length: usize,
+    pub has_highlight: bool,
+    pub highlight: used_values::FfiCssPixelRect,
 }
 
 #[derive(Clone, Copy, Debug)]

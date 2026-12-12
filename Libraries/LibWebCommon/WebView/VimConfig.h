@@ -71,6 +71,7 @@ enum class VimEngineCommand : u8 {
     EnterInsertMode,
     PassNextKey,
     FocusInput,
+    NextScrollArea,
     LinkHints,
     LinkHintsToOpenInNewTab,
     LinkHintsToOpenInNewForegroundTab,

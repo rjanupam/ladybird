@@ -175,11 +175,13 @@ pub(crate) struct VimHint {
     pub label: String,
 }
 
-/// The link hints of the vim keys. The first `typed_length` bytes of each label have been typed so far.
+/// The link hints of the vim keys. The first `typed_length` bytes of each label have been typed so far. A highlighted
+/// rectangle is outlined.
 #[derive(Clone)]
 pub(crate) struct VimHints {
     pub hints: Box<[VimHint]>,
     pub typed_length: usize,
+    pub highlight: Option<CssPixelRect>,
     pub fonts: OverlayLabelFonts,
 }
 
