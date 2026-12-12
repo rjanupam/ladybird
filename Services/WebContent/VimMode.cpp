@@ -22,6 +22,7 @@
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/VimHintOverlay.h>
@@ -471,6 +472,10 @@ void VimMode::run_command(Web::Page& page, PageState& state, Binding const& bind
         return;
     case VimEngineCommand::NextScrollArea:
         return choose_next_scroll_area(page, count);
+    case VimEngineCommand::NextFrame:
+        return focus_frame(page, false, count);
+    case VimEngineCommand::MainFrame:
+        return focus_frame(page, true, 1);
     case VimEngineCommand::LinkHints:
         return enter_hint_mode(page, state, HintAction::Click);
     case VimEngineCommand::LinkHintsToOpenInNewTab:
@@ -679,6 +684,69 @@ void VimMode::choose_next_scroll_area(Web::Page& page, u32 count)
 
     event_handler.set_navigation_scroll_area(areas[index]);
     flash_scroll_area(page, areas[index], index, areas.size());
+}
+
+// Frames
+
+// NB: A frame smaller than this is no place to read, such as an ad's tracking frame.
+static constexpr int minimum_frame_width = 48;
+static constexpr int minimum_frame_height = 32;
+
+// The frames of the page in sight go round, from the one the keys are in. Only the process that hosts the page's own
+// frame sees them all, so a frame hosted elsewhere asks it, through the browser.
+void VimMode::focus_frame(Web::Page& page, bool main_frame, u32 count)
+{
+    if (!page.has_local_traversable()) {
+        send_command(page, main_frame ? "mainFrame"sv : "nextFrame"sv, {}, count);
+        return;
+    }
+    auto top = page.local_traversable();
+    auto document = top->active_document();
+    if (!document)
+        return;
+    auto viewport = visible_viewport(*top);
+
+    struct Frame {
+        GC::Ref<Web::HTML::Navigable> navigable;
+        GC::Ptr<Web::DOM::Element> container;
+        Web::CSSPixelRect rect;
+    };
+    Vector<Frame> frames;
+    frames.append({ *top, nullptr, viewport });
+    document->for_each_shadow_including_inclusive_descendant([&](Web::DOM::Node& node) {
+        if (node.is_shadow_root() && static_cast<Web::DOM::ShadowRoot&>(node).is_user_agent_internal())
+            return Web::TraversalDecision::SkipChildrenAndContinue;
+        auto* container = as_if<Web::HTML::NavigableContainer>(node);
+        if (!container || !container->content_navigable())
+            return Web::TraversalDecision::Continue;
+        auto rect = container->get_bounding_client_rect().intersected(viewport);
+        if (rect.width().to_double() < minimum_frame_width || rect.height().to_double() < minimum_frame_height)
+            return Web::TraversalDecision::Continue;
+        frames.append({ *container->content_navigable(), container, rect });
+        return Web::TraversalDecision::Continue;
+    });
+
+    size_t current = 0;
+    auto focused = page.focused_navigable();
+    for (size_t i = 0; i < frames.size(); ++i) {
+        if (frames[i].navigable.ptr() == focused.ptr())
+            current = i;
+    }
+    if (!main_frame && frames.size() == 1) {
+        send_command(page, "echo"sv, "No frames here"_string, 1);
+        return;
+    }
+    auto index = main_frame ? 0 : (current + count) % frames.size();
+    auto const& frame = frames[index];
+
+    // NB: The page focuses the frame for itself, and the browser tells the other pages of the tab, among them the one
+    //     that hosts the frame if it is hosted elsewhere.
+    page.set_focused_navigable(*frame.navigable);
+    m_connection.async_did_request_vim_frame_focus(page.client().id(), frame.navigable->id());
+
+    flash(*document, frame.rect);
+    auto name = frame.container ? describe_element(*frame.container) : "the page"_string;
+    send_command(page, "echo"sv, MUST(String::formatted("Keys in {}   {}/{}", name, index + 1, frames.size())), 1);
 }
 
 // Link hints

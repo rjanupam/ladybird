@@ -3595,6 +3595,12 @@ void ConnectionFromClient::set_vim_config(String config)
         m_vim_mode->set_config(config);
 }
 
+void ConnectionFromClient::run_vim_frame_command(Web::PageId page_id, bool main_frame, u32 count)
+{
+    if (auto page = this->page(page_id); page.has_value() && m_vim_mode)
+        m_vim_mode->focus_frame(page->page(), main_frame, count);
+}
+
 void ConnectionFromClient::page_did_close(Web::PageId page_id)
 {
     if (m_vim_mode)
