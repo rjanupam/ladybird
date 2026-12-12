@@ -241,7 +241,7 @@ void Application::create_application_actions(PageOptions const& options)
     };
 
     m_new_tab_action = make_action("New &Tab"sv, [this]() { open_new_tab(); });
-    m_new_tab_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
+    m_new_tab_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Space));
 
     m_new_window_action = make_action("New &Window"sv, [this]() { open_new_window(WebView::IsPrivate::No); });
     m_new_window_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::New));
