@@ -72,6 +72,7 @@ static constexpr StringView s_status_bar_vim[] = { "toggleStatusBar"sv };
 static constexpr StringView s_help_aliases[] = { "?"sv, "h"sv };
 static constexpr StringView s_help_vim[] = { "showHelp"sv };
 static constexpr StringView s_quit_aliases[] = { "qa"sv, "qall"sv };
+static constexpr StringView s_echo_vim[] = { "echo"sv };
 
 static constexpr BrowserCommand s_commands[] = {
     { "open"sv, s_open_aliases, s_open_vim, "Open an address or search in this tab"sv, Argument::Location },
@@ -116,6 +117,7 @@ static constexpr BrowserCommand s_commands[] = {
     { "statusbar"sv, {}, s_status_bar_vim, "Show or hide the status bar"sv },
     { "help"sv, s_help_aliases, s_help_vim, "List the vim keys"sv, Argument::Binding },
     { "quit-browser"sv, s_quit_aliases, {}, "Quit the browser"sv },
+    { "echo"sv, {}, s_echo_vim, "Show a note in the status bar"sv, Argument::Text, false },
 };
 
 ReadonlySpan<BrowserCommand> browser_commands()
@@ -427,6 +429,9 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
         toggle_appearance(&WebView::Appearance::show_status_bar);
     } else if (command_name == "help"sv) {
         open_command_line(QStringLiteral("help ") + qstring_from_ak_string(argument));
+    } else if (command_name == "echo"sv) {
+        if (window)
+            window->tab_widget().status_bar().show_message(qstring_from_ak_string(argument));
     } else if (command_name == "quit-browser"sv) {
         trigger(application.quit_action());
     } else {

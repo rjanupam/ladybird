@@ -1064,7 +1064,7 @@ void StatusBar::update_status()
     auto message_palette = m_message_label->palette();
     if (!m_message.isEmpty()) {
         m_message_label->setText(m_message);
-        message_palette.setColor(QPalette::WindowText, chrome.warning);
+        message_palette.setColor(QPalette::WindowText, chrome.text);
     } else if (tab && !tab->hovered_link().isEmpty()) {
         m_message_label->setText(tab->hovered_link());
         message_palette.setColor(QPalette::WindowText, chrome.text);

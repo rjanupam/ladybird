@@ -65,6 +65,10 @@ fn paint_vim_hints<O: Observer>(recorder: &mut PaintRecorder<'_, O>, hints: &Vim
     let viewport_size = recorder.inputs.device_viewport_size();
     let horizontal_padding = (3.0 * scale).round() as i32;
     let vertical_padding = scale.round() as i32;
+    if let Some(highlight) = hints.highlight {
+        paint_vim_highlight(recorder, highlight);
+    }
+
     for hint in hints.hints.iter() {
         let typed_length = if hint.label.is_char_boundary(hints.typed_length) {
             hints.typed_length
@@ -104,6 +108,31 @@ fn paint_vim_hints<O: Observer>(recorder: &mut PaintRecorder<'_, O>, hints: &Vim
     }
 }
 
+// The area the keys moved to, outlined inside its edges in gruvbox's orange, so the outline shows even where the area
+// fills the viewport.
+fn paint_vim_highlight<O: Observer>(recorder: &mut PaintRecorder<'_, O>, highlight: CssPixelRect) {
+    let color = Color::from_rgb(0xfe, 0x80, 0x19);
+    let viewport_size = recorder.inputs.device_viewport_size();
+    let thickness = (2.0 * recorder.inputs.device_pixels_per_css_pixel).round().max(1.0) as i32;
+    let area = recorder.converter.enclosing_device_rect(highlight);
+    let left = area.x.max(0);
+    let top = area.y.max(0);
+    let right = (area.x + area.width).min(viewport_size.width);
+    let bottom = (area.y + area.height).min(viewport_size.height);
+    if right - left <= 2 * thickness || bottom - top <= 2 * thickness {
+        return;
+    }
+    let edges = [
+        IntRect::new(left, top, right - left, thickness),
+        IntRect::new(left, bottom - thickness, right - left, thickness),
+        IntRect::new(left, top, thickness, bottom - top),
+        IntRect::new(right - thickness, top, thickness, bottom - top),
+    ];
+    for edge in edges {
+        recorder.recorder.fill_rect(edge, color, ForceDarkRole::None);
+    }
+}
+
 /// The default font of the platform at the CSS size of a label, and at that size in device pixels.
 struct OverlayLabelFonts {
     css_font: FontHandle,
@@ -118,7 +147,6 @@ impl OverlayLabelFonts {
         }
     }
 }
-
 fn with_highlight_context<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paintable: NodeSlotId,

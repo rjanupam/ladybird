@@ -11,6 +11,7 @@
 #include <AK/JsonObject.h>
 #include <AK/Math.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/QuickSort.h>
 #include <AK/TemporaryChange.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibGC/Heap.h>
@@ -117,6 +118,10 @@ GC::Ptr<HTML::LocalNavigable> EventHandler::local_navigable_with_compositor_cont
 // Input of the mouse. Bindings/Rust/src/page/pointers/mouse_input.rs dispatches its events and runs its default actions.
 EventResult EventHandler::handle_mouse_input(MouseInput input, Optional<RemoteInputEventTarget>* remote_target, Optional<Web::ScrollbarDraggedByCompositor> const& scrollbar_dragged_by_compositor)
 {
+    if (input.type == MouseInput::Type::Down) {
+        // NB: A press chooses what the keys scroll, in place of the area chosen with the keys.
+        m_navigation_scroll_area = nullptr;
+    }
     auto& page = m_navigable->page();
     input.page_has_middle_button_scroll = page.middle_button_scrolling_navigable() != nullptr;
     input.page_enables_middle_button_scroll = page.enable_autoscroll();
@@ -320,8 +325,8 @@ GC::Ptr<DOM::Node> EventHandler::scroll_target_for_key_input() const
     auto document = m_navigable->active_document();
     if (!document)
         return nullptr;
-    if (m_is_scrolling_navigation_fallback)
-        return m_navigation_scroll_fallback.ptr();
+    if (m_is_scrolling_navigation_area)
+        return m_navigation_scroll_area.ptr();
     return m_pointers ? web_page_pointers_scroll_target_of_keys(*m_pointers) : document->focused_area().ptr();
 }
 // FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
@@ -448,20 +453,98 @@ static bool scrolls_along(HTML::LocalNavigable& navigable, DOM::Document& docume
     return HTML::web_navigable_scrolling_key_scrolls_box_along(navigable.scrolling(), document, Painting::committed_row_slot(box).index, &direction);
 }
 
-// NB: Many pages scroll a box of their own rather than the viewport, and the keys reach it only once it has been
-//     clicked. As Vimium does, when neither the keys' target nor any box around it scrolls along the way to go, the
-//     largest box in sight that does is scrolled instead, and is kept for the keys after it.
-GC::Ptr<DOM::Element> EventHandler::navigation_scroll_fallback(CSSPixelPoint direction)
+static bool scrolls_at_all(HTML::LocalNavigable& navigable, DOM::Document& document, Layout::Node& box)
+{
+    return scrolls_along(navigable, document, box, { 0, 1 }) || scrolls_along(navigable, document, box, { 1, 0 });
+}
+
+// NB: An area smaller than this is a widget, such as a list in a menu, rather than an area to read.
+static constexpr int minimum_navigation_scroll_area_size = 48;
+
+Vector<GC::Ref<DOM::Element>> EventHandler::navigation_scroll_areas()
 {
     auto document = m_navigable->active_document();
     if (!document)
-        return nullptr;
+        return {};
 
-    Vector<GC::Ref<DOM::Element>> candidates;
+    GC::Ptr<DOM::Element> root;
+    Vector<GC::Ref<DOM::Element>> boxes;
     {
         Layout::ForcedReadScope read { *document };
         document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
 
+        // NB: The viewport is no element, so the root element stands for it: the keys scroll from it to the viewport.
+        if (auto* viewport = document->layout_node(read); viewport && scrolls_at_all(*m_navigable, *document, *viewport))
+            root = document->document_element();
+
+        document->for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
+            auto* element = as_if<DOM::Element>(node);
+            if (!element || element == root.ptr())
+                return TraversalDecision::Continue;
+            if (auto* box = element->layout_node(read); box && box->is_scroll_container() && scrolls_at_all(*m_navigable, *document, *box))
+                boxes.append(*element);
+            return TraversalDecision::Continue;
+        });
+    }
+
+    struct Area {
+        GC::Ref<DOM::Element> element;
+        double size;
+    };
+    CSSPixelRect viewport { {}, m_navigable->viewport_size() };
+    Vector<Area> areas;
+    for (auto const& box : boxes) {
+        auto visible_rect = box->get_bounding_client_rect().intersected(viewport);
+        if (visible_rect.width().to_double() < minimum_navigation_scroll_area_size || visible_rect.height().to_double() < minimum_navigation_scroll_area_size)
+            continue;
+        areas.append({ box, visible_rect.width().to_double() * visible_rect.height().to_double() });
+    }
+    quick_sort(areas, [](auto const& a, auto const& b) { return a.size > b.size; });
+
+    Vector<GC::Ref<DOM::Element>> result;
+    if (root)
+        result.append(*root);
+    for (auto const& area : areas)
+        result.append(area.element);
+    return result;
+}
+
+GC::Ptr<DOM::Element> EventHandler::navigation_scroll_area()
+{
+    auto area = m_navigation_scroll_area.ptr();
+    auto document = m_navigable->active_document();
+    if (!area || !document || !area->is_connected() || &area->document() != document.ptr())
+        return nullptr;
+    if (area.ptr() == document->document_element())
+        return area;
+    Layout::ForcedReadScope read { *document };
+    document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
+    if (auto* box = area->layout_node(read); !box || !box->is_scroll_container())
+        return nullptr;
+    return area;
+}
+
+void EventHandler::set_navigation_scroll_area(GC::Ptr<DOM::Element> area)
+{
+    m_navigation_scroll_area = area.ptr();
+}
+
+// NB: Many pages scroll an area of their own rather than the viewport, and keys reach it only once it has been clicked.
+//     When neither the keys' target nor any box around it scrolls along the way to go, the largest area that does is
+//     chosen, as one chosen with the keys is, and the keys go on scrolling it until another is chosen or the mouse is
+//     pressed. It is kept even where it reaches its end, so the keys never jump to another area, such as a sidebar.
+GC::Ptr<DOM::Element> EventHandler::navigation_scroll_area_for(CSSPixelPoint direction)
+{
+    if (auto area = navigation_scroll_area())
+        return area;
+    m_navigation_scroll_area = nullptr;
+
+    auto document = m_navigable->active_document();
+    if (!document)
+        return nullptr;
+    {
+        Layout::ForcedReadScope read { *document };
+        document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
         Layout::Node* target = nullptr;
         if (auto scroll_target = scroll_target_for_key_input())
             target = scroll_target->layout_node(read);
@@ -471,35 +554,19 @@ GC::Ptr<DOM::Element> EventHandler::navigation_scroll_fallback(CSSPixelPoint dir
             if (scrolls_along(*m_navigable, *document, *box, direction))
                 return nullptr;
         }
-
-        if (auto fallback = m_navigation_scroll_fallback.ptr(); fallback && fallback->is_connected() && &fallback->document() == document.ptr()) {
-            if (auto* box = fallback->layout_node(read); box && scrolls_along(*m_navigable, *document, *box, direction))
-                return fallback;
-        }
-
-        document->for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
-            auto* element = as_if<DOM::Element>(node);
-            if (!element)
-                return TraversalDecision::Continue;
-            if (auto* box = element->layout_node(read); box && box->is_scroll_container() && scrolls_along(*m_navigable, *document, *box, direction))
-                candidates.append(*element);
-            return TraversalDecision::Continue;
-        });
     }
 
-    CSSPixelRect viewport { {}, m_navigable->viewport_size() };
-    GC::Ptr<DOM::Element> largest;
-    double largest_area = 0;
-    for (auto const& candidate : candidates) {
-        auto visible_rect = candidate->get_bounding_client_rect().intersected(viewport);
-        auto area = visible_rect.width().to_double() * visible_rect.height().to_double();
-        if (area > largest_area) {
-            largest = candidate;
-            largest_area = area;
+    auto document_element = document->document_element();
+    for (auto const& area : navigation_scroll_areas()) {
+        if (area.ptr() == document_element)
+            continue;
+        Layout::ForcedReadScope read { *document };
+        if (auto* box = area->layout_node(read); box && scrolls_along(*m_navigable, *document, *box, direction)) {
+            m_navigation_scroll_area = area.ptr();
+            return area;
         }
     }
-    m_navigation_scroll_fallback = largest.ptr();
-    return largest;
+    return nullptr;
 }
 
 EventResult EventHandler::perform_navigation_scroll(NavigationScroll scroll, UIEvents::KeyCode held_key, Optional<int> step_distance)
@@ -530,8 +597,8 @@ EventResult EventHandler::perform_navigation_scroll(NavigationScroll scroll, UIE
         }
         VERIFY_NOT_REACHED();
     }();
-    auto fallback = navigation_scroll_fallback(direction);
-    TemporaryChange scrolling_fallback { m_is_scrolling_navigation_fallback, fallback != nullptr };
+    auto area = navigation_scroll_area_for(direction);
+    TemporaryChange scrolling_area { m_is_scrolling_navigation_area, area != nullptr };
 
     // NB: Far enough to reach the edge of any box, as there is no key that scrolls to a horizontal edge.
     static constexpr int distance_to_edge = 10'000'000;

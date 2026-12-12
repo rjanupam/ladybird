@@ -142,6 +142,12 @@ public:
         RightEdge,
     };
     EventResult perform_navigation_scroll(NavigationScroll, UIEvents::KeyCode held_key, Optional<int> step_distance = {});
+    // The areas in sight that navigation scrolls can scroll: the viewport first, as the root element, if it scrolls,
+    // then the largest first.
+    Vector<GC::Ref<DOM::Element>> navigation_scroll_areas();
+    // The area navigation scrolls go to, chosen with the keys or for them, until a press of the mouse.
+    GC::Ptr<DOM::Element> navigation_scroll_area();
+    void set_navigation_scroll_area(GC::Ptr<DOM::Element>);
 
     // The embedder sees each key event before the page does. When the interceptor returns a result, the event is
     // finished with it, and the page never sees the key.
@@ -186,7 +192,7 @@ public:
 private:
     MouseContext mouse_context() const;
     GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
-    GC::Ptr<DOM::Element> navigation_scroll_fallback(CSSPixelPoint direction);
+    GC::Ptr<DOM::Element> navigation_scroll_area_for(CSSPixelPoint direction);
     // NB: A navigation scroll can take a line's distance of its own, and scroll by part of a page.
     void scroll_for_key(DOM::Document&, UIEvents::KeyCode held_key, DOM::RustFFI::KeyScroll, Optional<CSSPixels> line_distance = {}, double page_fraction = 1.0);
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
@@ -199,9 +205,9 @@ private:
 
     GC::Ref<HTML::LocalNavigable> m_navigable;
 
-    // The box that navigation scrolls go to when nothing the keys would scroll scrolls, and whether one is going there.
-    GC::Weak<DOM::Element> m_navigation_scroll_fallback;
-    bool m_is_scrolling_navigation_fallback { false };
+    // The area navigation scrolls go to, and whether one is going there.
+    GC::Weak<DOM::Element> m_navigation_scroll_area;
+    bool m_is_scrolling_navigation_area { false };
     // The time of the compositor's frame whose animations moved what is under the pointer, which the hover samples
     // them at.
     Optional<i64> m_visual_animation_sample_time_nanoseconds;
