@@ -513,6 +513,10 @@ void VimMode::run_command(Web::Page& page, PageState& state, Binding const& bind
         return focus_frame(page, false, count);
     case VimEngineCommand::MainFrame:
         return focus_frame(page, true, 1);
+    case VimEngineCommand::GoNext:
+        return follow_page_link(page, true);
+    case VimEngineCommand::GoPrevious:
+        return follow_page_link(page, false);
     case VimEngineCommand::LinkHints:
         return enter_hint_mode(page, state, HintAction::Click);
     case VimEngineCommand::LinkHintsToOpenInNewTab:
@@ -785,6 +789,108 @@ void VimMode::focus_frame(Web::Page& page, bool main_frame, u32 count)
     flash(*document, frame.rect);
     auto name = frame.container ? describe_element(*frame.container) : "the page"_string;
     send_command(page, "echo"sv, MUST(String::formatted("Keys in {}   {}/{}", name, index + 1, frames.size())), 1);
+}
+
+// Next and previous pages
+
+// NB: Words come first, as a link that says "Next" is surer than one that only shows an arrow.
+static constexpr StringView next_page_patterns[] = { "next"sv, "next page"sv, "older"sv, "more"sv, "›"sv, "»"sv, "→"sv, ">"sv, ">>"sv };
+static constexpr StringView previous_page_patterns[] = { "prev"sv, "previous"sv, "previous page"sv, "newer"sv, "‹"sv, "«"sv, "←"sv, "<"sv, "<<"sv };
+
+// Whether the text of a link says the pattern: all of it, or a word at its start or end, as in "Next page ›".
+static bool link_text_matches(StringView text, StringView pattern)
+{
+    if (text.equals_ignoring_ascii_case(pattern))
+        return true;
+    auto is_word = is_ascii_alpha(pattern[0]);
+    auto is_boundary = [&](StringView rest) { return rest.is_empty() || !is_word || !is_ascii_alphanumeric(rest[0]); };
+    if (text.starts_with(pattern, CaseSensitivity::CaseInsensitive) && is_boundary(text.substring_view(pattern.length())))
+        return true;
+    if (text.ends_with(pattern, CaseSensitivity::CaseInsensitive)) {
+        auto before = text.substring_view(0, text.length() - pattern.length());
+        return before.is_empty() || !is_word || !is_ascii_alphanumeric(before[before.length() - 1]);
+    }
+    return false;
+}
+
+// The page's own link to its next or previous page, rel=next or rel=prev, or else a link that says so, as pages of
+// search results, forums and articles have.
+void VimMode::follow_page_link(Web::Page& page, bool forward)
+{
+    auto navigable = navigable_for_keys(page);
+    auto document = navigable ? navigable->active_document() : nullptr;
+    if (!document)
+        return;
+    auto rel = forward ? "next"sv : "prev"sv;
+
+    auto has_rel = [&](Web::DOM::Element const& element) {
+        auto value = element.get_attribute(Web::HTML::AttributeNames::rel);
+        if (!value.has_value())
+            return false;
+        auto rels = value->to_utf8();
+        for (auto token : rels.bytes_as_string_view().split_view_if([](char c) { return is_ascii_space(c); })) {
+            if (token.equals_ignoring_ascii_case(rel) || (!forward && token.equals_ignoring_ascii_case("previous"sv)))
+                return true;
+        }
+        return false;
+    };
+
+    GC::Ptr<Web::DOM::Element> link_with_rel;
+    GC::Ptr<Web::HTML::HTMLElement> anchor_with_rel;
+    Vector<GC::Ref<Web::HTML::HTMLElement>> links;
+    document->for_each_shadow_including_inclusive_descendant([&](Web::DOM::Node& node) {
+        if (node.is_shadow_root() && static_cast<Web::DOM::ShadowRoot&>(node).is_user_agent_internal())
+            return Web::TraversalDecision::SkipChildrenAndContinue;
+        auto* element = as_if<Web::HTML::HTMLElement>(node);
+        if (!element || element->is_inert())
+            return Web::TraversalDecision::Continue;
+        auto is_anchor = is<Web::HTML::HTMLAnchorElement>(*element) && element->has_attribute(Web::HTML::AttributeNames::href);
+        auto is_button = is<Web::HTML::HTMLButtonElement>(*element) && !element->is_actually_disabled();
+        if (element->local_name() == "link"sv && has_rel(*element) && !link_with_rel)
+            link_with_rel = element;
+        else if (is_anchor && has_rel(*element) && !anchor_with_rel)
+            anchor_with_rel = element;
+        else if (is_anchor || is_button)
+            links.append(*element);
+        return Web::TraversalDecision::Continue;
+    });
+
+    auto announce = [&](StringView what) {
+        send_command(page, "echo"sv, MUST(String::formatted("{} page: {}", forward ? "Next"sv : "Previous"sv, what)), 1);
+    };
+
+    if (anchor_with_rel) {
+        announce("the page's own link"sv);
+        anchor_with_rel->click();
+        return;
+    }
+    if (link_with_rel) {
+        if (auto href = link_with_rel->get_attribute(Web::HTML::AttributeNames::href); href.has_value()) {
+            if (auto url = URL::Parser::basic_parse(href->to_utf8(), document->base_url()); url.has_value()) {
+                announce("the page's own link"sv);
+                send_command(page, "open"sv, url->serialize(), 1);
+                return;
+            }
+        }
+    }
+
+    // NB: A link must show to be the one meant: pages hide copies of their links for small screens and such.
+    for (auto pattern : forward ? ReadonlySpan<StringView> { next_page_patterns } : ReadonlySpan<StringView> { previous_page_patterns }) {
+        for (auto const& link : links) {
+            auto rect = link->get_bounding_client_rect();
+            if (rect.is_empty())
+                continue;
+            auto label = link->get_attribute("aria-label"_utf16_fly_string);
+            auto text = label.has_value() ? label->to_utf8() : link->descendant_text_content().to_utf8();
+            auto trimmed = text.bytes_as_string_view().trim_whitespace();
+            if (trimmed.is_empty() || trimmed.length() > 40 || !link_text_matches(trimmed, pattern))
+                continue;
+            announce(trimmed);
+            link->click();
+            return;
+        }
+    }
+    send_command(page, "echo"sv, MUST(String::formatted("No {} page found", forward ? "next"sv : "previous"sv)), 1);
 }
 
 // Link hints

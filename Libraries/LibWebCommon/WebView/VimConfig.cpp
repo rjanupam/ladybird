@@ -37,6 +37,8 @@ map gi focusInput
 map gh nextScrollArea
 map gf nextFrame
 map gF mainFrame
+map ]] goNext
+map [[ goPrevious
 map f LinkHints.activateMode
 map F LinkHints.activateModeToOpenInNewTab
 map yf LinkHints.activateModeToCopyLinkUrl
@@ -126,6 +128,8 @@ static constexpr VimEngineCommandInfo s_engine_commands[] = {
     { VimEngineCommand::NextScrollArea, "nextScrollArea"sv, "Choose the next area the keys scroll"sv },
     { VimEngineCommand::NextFrame, "nextFrame"sv, "Move the keys to the next frame"sv },
     { VimEngineCommand::MainFrame, "mainFrame"sv, "Move the keys back to the page's own frame"sv },
+    { VimEngineCommand::GoNext, "goNext"sv, "Follow the page's link to its next page"sv },
+    { VimEngineCommand::GoPrevious, "goPrevious"sv, "Follow the page's link to its previous page"sv },
     { VimEngineCommand::LinkHints, "LinkHints.activateMode"sv, "Follow a link"sv },
     { VimEngineCommand::LinkHintsToOpenInNewTab, "LinkHints.activateModeToOpenInNewTab"sv, "Open a link in a background tab"sv },
     { VimEngineCommand::LinkHintsToOpenInNewForegroundTab, "LinkHints.activateModeToOpenInNewForegroundTab"sv, "Open a link in a new tab"sv },
