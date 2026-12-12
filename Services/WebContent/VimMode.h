@@ -52,6 +52,9 @@ public:
     // The page's tab is closed, and the keys it was typing go with it.
     void page_did_close(Web::PageId);
 
+    // Moves the keys to the next frame of the page, or back to the page's own, as gf and gF do.
+    void focus_frame(Web::Page&, bool main_frame, u32 count);
+
 private:
     enum class Mode : u8 {
         Normal,
