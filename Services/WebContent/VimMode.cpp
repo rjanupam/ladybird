@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/AttributeNames.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
@@ -23,6 +22,7 @@
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/VimHintOverlay.h>
@@ -38,6 +38,13 @@ namespace WebContent {
 
 static bool focus_takes_text(Web::Page& page);
 static bool pointer_is_locked(Web::Page const& page);
+
+static Web::CSSPixelRect bounding_client_rect(Web::DOM::Element const& element)
+{
+    Web::CSSPixelRect rect;
+    Web::DOM::RustFFI::rust_dom_element_bounding_client_rect(&element, &rect);
+    return rect;
+}
 
 VimMode::VimMode(ConnectionFromClient& connection)
     : m_connection(connection)
@@ -162,6 +169,33 @@ static bool focus_takes_text(Web::Page& page)
     return is<Web::HTML::HTMLTextAreaElement>(*focused_area) || is<Web::HTML::HTMLSelectElement>(*focused_area);
 }
 
+// A text field focused while the user has neither clicked nor typed on its page, nor chosen it with the keys, was
+// focused by the page itself. The page's first user input gives its window sticky activation.
+bool VimMode::focus_was_taken_by_page(Web::Page& page, PageState const& state) const
+{
+    if (!focus_takes_text(page))
+        return false;
+    auto navigable = navigable_for_keys(page);
+    auto document = navigable ? navigable->active_document() : nullptr;
+    if (!document || state.document_focused_by_keys == document)
+        return false;
+    auto window = document->window();
+    return window && !window->has_sticky_activation();
+}
+
+bool VimMode::keys_go_to_text_field(Web::Page& page, PageState const& state) const
+{
+    return focus_takes_text(page) && !focus_was_taken_by_page(page, state);
+}
+
+// The keys focus the element for the user, as gi does, so it is no field the page took the focus to.
+void VimMode::focus_for_user(Web::Page& page, Web::DOM::Element& element)
+{
+    if (auto state = m_page_states.get(page.client().id()); state.has_value())
+        state->document_focused_by_keys = element.document();
+    element.document().run_focusing_steps(element);
+}
+
 bool VimMode::is_excluded(Web::Page& page) const
 {
     if (m_config.excluded_url_patterns.is_empty())
@@ -267,7 +301,7 @@ void VimMode::report_status(Web::PageId page_id, PageState& state, bool focus_ta
 
 void VimMode::report_status(Web::Page& page, PageState& state)
 {
-    report_status(page.client().id(), state, focus_takes_text(page), is_excluded(page));
+    report_status(page.client().id(), state, keys_go_to_text_field(page, state), is_excluded(page));
 }
 
 void VimMode::report_all_statuses()
@@ -318,6 +352,15 @@ Optional<Web::EventResult> VimMode::handle_key_down(Web::Page& page, PageState& 
     if (is_excluded(page))
         return {};
 
+    // NB: The page focused a text field itself, as many do on load, before the user did anything on it. The field
+    //     gives the focus back, so the key is a vim key, as the user who has not chosen the field expects.
+    if (focus_was_taken_by_page(page, state)) {
+        if (auto navigable = navigable_for_keys(page); navigable && navigable->active_document()) {
+            if (auto focused_area = navigable->active_document()->focused_area())
+                navigable->active_document()->run_unfocusing_steps(*focused_area);
+        }
+    }
+
     // Keys typed into a text field are the field's. Escape leaves the field, so the keys work again.
     if (focus_takes_text(page)) {
         if (!is_escape)
@@ -325,7 +368,7 @@ Optional<Web::EventResult> VimMode::handle_key_down(Web::Page& page, PageState& 
         reset_pending(state);
         if (auto navigable = navigable_for_keys(page); navigable && navigable->active_document()) {
             if (auto focused_area = navigable->active_document()->focused_area())
-                Web::HTML::run_unfocusing_steps(focused_area);
+                navigable->active_document()->run_unfocusing_steps(*focused_area);
         }
         return Web::EventResult::Handled;
     }
@@ -525,7 +568,8 @@ static Optional<Web::CSSPixelPoint> reachable_point(Web::DOM::Document& document
         { visible_rect.x() + inset_x, visible_rect.y() + inset_y },
     };
     for (auto point : points) {
-        auto const* hit = document.element_from_point(point.x().to_double(), point.y().to_double());
+        auto const* hit_node = Web::DOM::RustFFI::rust_dom_element_from_point(&document, point.x().to_double(), point.y().to_double());
+        auto const* hit = as_if<Web::DOM::Element>(hit_node);
         if (!hit)
             continue;
         if (hit == &element || element.is_shadow_including_inclusive_ancestor_of(*hit))
@@ -602,7 +646,7 @@ void VimMode::focus_input(Web::Page& page, u32 count)
         auto* element = as_if<Web::DOM::Element>(node);
         if (!element || !is_text_input(*element))
             return Web::TraversalDecision::Continue;
-        auto rect = element->get_bounding_client_rect();
+        auto rect = bounding_client_rect(*element);
         if (!rect.is_empty() && rect.intersects(viewport))
             inputs.append(*element);
         return Web::TraversalDecision::Continue;
@@ -611,7 +655,7 @@ void VimMode::focus_input(Web::Page& page, u32 count)
         return;
 
     auto index = min<size_t>(count, inputs.size()) - 1;
-    Web::HTML::run_focusing_steps(inputs[index]);
+    focus_for_user(page, inputs[index]);
 }
 
 // Scroll areas
@@ -632,7 +676,7 @@ static String describe_element(Web::DOM::Element const& element)
     return builder.to_string_without_validation();
 }
 
-void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect)
+void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect, AK::Duration duration)
 {
     if (auto previous = m_flash_document.ptr(); previous && previous.ptr() != &document) {
         if (auto overlay = previous->vim_hint_overlay(); overlay.has_value()) {
@@ -644,6 +688,7 @@ void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect)
     overlay.highlight = rect;
     document.set_vim_hint_overlay(move(overlay));
     m_flash_document = document;
+    m_flash_timer->set_interval(duration);
     m_flash_timer->restart();
 }
 
@@ -655,7 +700,7 @@ void VimMode::flash_scroll_area(Web::Page& page, Web::DOM::Element& area, size_t
         return;
     auto viewport = visible_viewport(*navigable);
     auto is_viewport = &area == document.document_element();
-    flash(document, is_viewport ? viewport : area.get_bounding_client_rect().intersected(viewport));
+    flash(document, is_viewport ? viewport : bounding_client_rect(area).intersected(viewport));
     auto name = is_viewport ? "the page"_string : describe_element(area);
     send_command(page, "echo"sv, MUST(String::formatted("Scrolling {}   {}/{}", name, index + 1, count)), 1);
 }
@@ -719,7 +764,7 @@ void VimMode::focus_frame(Web::Page& page, bool main_frame, u32 count)
         auto* container = as_if<Web::HTML::NavigableContainer>(node);
         if (!container || !container->content_navigable())
             return Web::TraversalDecision::Continue;
-        auto rect = container->get_bounding_client_rect().intersected(viewport);
+        auto rect = bounding_client_rect(*container).intersected(viewport);
         if (rect.width().to_double() < minimum_frame_width || rect.height().to_double() < minimum_frame_height)
             return Web::TraversalDecision::Continue;
         frames.append({ *container->content_navigable(), container, rect });
@@ -785,7 +830,7 @@ void VimMode::enter_hint_mode(Web::Page& page, PageState& state, HintAction acti
         if (action == HintAction::CopyLinkUrl && !is<Web::HTML::HTMLAnchorElement>(*element))
             return Web::TraversalDecision::Continue;
 
-        auto rect = element->get_bounding_client_rect();
+        auto rect = bounding_client_rect(*element);
         auto visible_rect = rect.intersected(viewport);
         if (visible_rect.is_empty())
             return Web::TraversalDecision::Continue;
@@ -827,7 +872,7 @@ void VimMode::enter_hint_mode(Web::Page& page, PageState& state, HintAction acti
 
     // NB: With one field to choose from, there is nothing to choose.
     if (action == HintAction::FocusInput && targets.size() == 1) {
-        Web::HTML::run_focusing_steps(targets[0].element);
+        focus_for_user(page, targets[0].element);
         return;
     }
 
@@ -919,6 +964,10 @@ void VimMode::activate_hint(Web::Page& page, PageState& state, Hint const& hint)
     if (!element || !element->is_connected())
         return;
 
+    // NB: The hint's element is outlined for a moment, so the user sees what was chosen, however slow the page is to
+    //     answer the click.
+    flash(element->document(), hint.rect, AK::Duration::from_milliseconds(300));
+
     Optional<String> link_url;
     // NB: The link's URL is resolved here, as its href getter isn't exported to this process's code.
     if (is<Web::HTML::HTMLAnchorElement>(*element)) {
@@ -946,7 +995,7 @@ void VimMode::activate_hint(Web::Page& page, PageState& state, Hint const& hint)
             modifiers = Web::UIEvents::Mod_PlatformCtrl | Web::UIEvents::Mod_Shift;
         break;
     case HintAction::FocusInput:
-        Web::HTML::run_focusing_steps(element);
+        focus_for_user(page, *element);
         return;
     case HintAction::Click:
         break;

@@ -89,6 +89,8 @@ private:
         String typed_hint;
         // The document the hints are painted over.
         GC::Weak<Web::DOM::Document> hint_document;
+        // The document the keys last focused a text field in, as gi does, which is the user's doing.
+        GC::Weak<Web::DOM::Document> document_focused_by_keys;
         HintAction hint_action { HintAction::Click };
         // Keys whose press was used, so their release is kept from the page too.
         HashTable<u8> consumed_keys;
@@ -111,7 +113,7 @@ private:
     void focus_input(Web::Page&, u32 count);
     void choose_next_scroll_area(Web::Page&, u32 count);
     // Outlines the rectangle of the document's viewport for a moment, to show what the keys have moved to.
-    void flash(Web::DOM::Document&, Web::CSSPixelRect);
+    void flash(Web::DOM::Document&, Web::CSSPixelRect, AK::Duration = AK::Duration::from_milliseconds(600));
     void flash_scroll_area(Web::Page&, Web::DOM::Element& area, size_t index, size_t count);
 
     void enter_hint_mode(Web::Page&, PageState&, HintAction);
@@ -127,6 +129,10 @@ private:
     void send_command(Web::Page&, StringView command, String argument, u32 count);
 
     bool is_excluded(Web::Page&) const;
+    bool focus_was_taken_by_page(Web::Page&, PageState const&) const;
+    // Whether the keys are typed into a text field, which the user focused rather than the page.
+    bool keys_go_to_text_field(Web::Page&, PageState const&) const;
+    void focus_for_user(Web::Page&, Web::DOM::Element&);
     bool is_enabled() const { return m_enabled_in_settings && m_config.enabled; }
     void reset_if_disabled();
 
