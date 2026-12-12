@@ -234,7 +234,7 @@ void Application::add_extension_window_actions(QWidget& parent)
 
 void Application::for_each_application_shortcut(Function<void(QAction*, QList<QKeySequence> const&)> const& visit) const
 {
-    visit(m_new_tab_action, { QKeySequence(Qt::CTRL | Qt::Key_T) });
+    visit(m_new_tab_action, { QKeySequence(Qt::CTRL | Qt::Key_Space) });
     visit(m_new_window_action, QKeySequence::keyBindings(QKeySequence::StandardKey::New));
     visit(m_new_private_window_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N) });
     visit(m_reopen_recently_closed_tab_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T) });

@@ -844,7 +844,8 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event, QWidget const& 
     auto const modifiers = event.modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
     auto const key = event.key();
 
-    if (modifiers == Qt::ControlModifier && key == Qt::Key_T)
+    // NB: Ctrl+Space opens a new tab in this build, in place of Ctrl+T.
+    if (modifiers == Qt::ControlModifier && key == Qt::Key_Space)
         return true;
     if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_T)
         return true;
