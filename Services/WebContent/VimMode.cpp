@@ -23,6 +23,7 @@
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/VimHintOverlay.h>
@@ -162,6 +163,33 @@ static bool focus_takes_text(Web::Page& page)
     return is<Web::HTML::HTMLTextAreaElement>(*focused_area) || is<Web::HTML::HTMLSelectElement>(*focused_area);
 }
 
+// A text field focused while the user has neither clicked nor typed on its page, nor chosen it with the keys, was
+// focused by the page itself. The page's first user input gives its window sticky activation.
+bool VimMode::focus_was_taken_by_page(Web::Page& page, PageState const& state) const
+{
+    if (!focus_takes_text(page))
+        return false;
+    auto navigable = navigable_for_keys(page);
+    auto document = navigable ? navigable->active_document() : nullptr;
+    if (!document || state.document_focused_by_keys == document)
+        return false;
+    auto window = document->window();
+    return window && !window->has_sticky_activation();
+}
+
+bool VimMode::keys_go_to_text_field(Web::Page& page, PageState const& state) const
+{
+    return focus_takes_text(page) && !focus_was_taken_by_page(page, state);
+}
+
+// The keys focus the element for the user, as gi does, so it is no field the page took the focus to.
+void VimMode::focus_for_user(Web::Page& page, Web::DOM::Element& element)
+{
+    if (auto state = m_page_states.get(page.client().id()); state.has_value())
+        state->document_focused_by_keys = element.document();
+    Web::HTML::run_focusing_steps(&element);
+}
+
 bool VimMode::is_excluded(Web::Page& page) const
 {
     if (m_config.excluded_url_patterns.is_empty())
@@ -267,7 +295,7 @@ void VimMode::report_status(Web::PageId page_id, PageState& state, bool focus_ta
 
 void VimMode::report_status(Web::Page& page, PageState& state)
 {
-    report_status(page.client().id(), state, focus_takes_text(page), is_excluded(page));
+    report_status(page.client().id(), state, keys_go_to_text_field(page, state), is_excluded(page));
 }
 
 void VimMode::report_all_statuses()
@@ -317,6 +345,15 @@ Optional<Web::EventResult> VimMode::handle_key_down(Web::Page& page, PageState& 
 
     if (is_excluded(page))
         return {};
+
+    // NB: The page focused a text field itself, as many do on load, before the user did anything on it. The field
+    //     gives the focus back, so the key is a vim key, as the user who has not chosen the field expects.
+    if (focus_was_taken_by_page(page, state)) {
+        if (auto navigable = navigable_for_keys(page); navigable && navigable->active_document()) {
+            if (auto focused_area = navigable->active_document()->focused_area())
+                Web::HTML::run_unfocusing_steps(focused_area);
+        }
+    }
 
     // Keys typed into a text field are the field's. Escape leaves the field, so the keys work again.
     if (focus_takes_text(page)) {
@@ -611,7 +648,7 @@ void VimMode::focus_input(Web::Page& page, u32 count)
         return;
 
     auto index = min<size_t>(count, inputs.size()) - 1;
-    Web::HTML::run_focusing_steps(inputs[index]);
+    focus_for_user(page, inputs[index]);
 }
 
 // Scroll areas
@@ -827,7 +864,7 @@ void VimMode::enter_hint_mode(Web::Page& page, PageState& state, HintAction acti
 
     // NB: With one field to choose from, there is nothing to choose.
     if (action == HintAction::FocusInput && targets.size() == 1) {
-        Web::HTML::run_focusing_steps(targets[0].element);
+        focus_for_user(page, targets[0].element);
         return;
     }
 
@@ -946,7 +983,7 @@ void VimMode::activate_hint(Web::Page& page, PageState& state, Hint const& hint)
             modifiers = Web::UIEvents::Mod_PlatformCtrl | Web::UIEvents::Mod_Shift;
         break;
     case HintAction::FocusInput:
-        Web::HTML::run_focusing_steps(element);
+        focus_for_user(page, *element);
         return;
     case HintAction::Click:
         break;

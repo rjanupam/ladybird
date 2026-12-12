@@ -89,6 +89,8 @@ private:
         String typed_hint;
         // The document the hints are painted over.
         GC::Weak<Web::DOM::Document> hint_document;
+        // The document the keys last focused a text field in, as gi does, which is the user's doing.
+        GC::Weak<Web::DOM::Document> document_focused_by_keys;
         HintAction hint_action { HintAction::Click };
         // Keys whose press was used, so their release is kept from the page too.
         HashTable<u8> consumed_keys;
@@ -127,6 +129,10 @@ private:
     void send_command(Web::Page&, StringView command, String argument, u32 count);
 
     bool is_excluded(Web::Page&) const;
+    bool focus_was_taken_by_page(Web::Page&, PageState const&) const;
+    // Whether the keys are typed into a text field, which the user focused rather than the page.
+    bool keys_go_to_text_field(Web::Page&, PageState const&) const;
+    void focus_for_user(Web::Page&, Web::DOM::Element&);
     bool is_enabled() const { return m_enabled_in_settings && m_config.enabled; }
     void reset_if_disabled();
 
