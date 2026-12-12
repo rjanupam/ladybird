@@ -74,6 +74,8 @@ enum class VimEngineCommand : u8 {
     NextScrollArea,
     NextFrame,
     MainFrame,
+    GoNext,
+    GoPrevious,
     LinkHints,
     LinkHintsToOpenInNewTab,
     LinkHintsToOpenInNewForegroundTab,
