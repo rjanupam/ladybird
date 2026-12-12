@@ -3789,8 +3789,25 @@ void WebContentPage::did_request_vim_command(String command, String argument, u3
         dbgln("WebContentPage: Ignoring vim command '{}' requested without a key press", command);
         return;
     }
+    // NB: Keys typed in a frame hosted apart from its page move between the frames of the page, which only the page's
+    //     own process sees.
+    if (command.is_one_of("nextFrame"sv, "mainFrame"sv)) {
+        if (auto top_page = traversable().page_hosting(traversable()); top_page && top_page->is_open())
+            top_page->async_run_vim_frame_command(command == "mainFrame"sv, count);
+        return;
+    }
     if (view().on_vim_command)
         view().on_vim_command(command, argument, count);
+}
+
+// NB: The page's process chose a frame of the page for the keys, which may be hosted elsewhere, so the focus moves here,
+//     where every page of the tab is told of it. The page has focused the frame itself.
+void WebContentPage::did_request_vim_frame_focus(Web::HTML::CrossProcessId navigable_id)
+{
+    if (!has_traversable())
+        return;
+    if (auto navigable = traversable().find(navigable_id); navigable.has_value())
+        traversable().set_focused_navigable(*navigable, *this);
 }
 
 void WebContentPage::did_change_vim_status(WebView::VimKeysMode mode, u32 count, String keys)
