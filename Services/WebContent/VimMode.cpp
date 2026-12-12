@@ -669,7 +669,7 @@ static String describe_element(Web::DOM::Element const& element)
     return builder.to_string_without_validation();
 }
 
-void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect)
+void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect, AK::Duration duration)
 {
     if (auto previous = m_flash_document.ptr(); previous && previous.ptr() != &document) {
         if (auto overlay = previous->vim_hint_overlay(); overlay.has_value()) {
@@ -681,6 +681,7 @@ void VimMode::flash(Web::DOM::Document& document, Web::CSSPixelRect rect)
     overlay.highlight = rect;
     document.set_vim_hint_overlay(move(overlay));
     m_flash_document = document;
+    m_flash_timer->set_interval(duration);
     m_flash_timer->restart();
 }
 
@@ -955,6 +956,10 @@ void VimMode::activate_hint(Web::Page& page, PageState& state, Hint const& hint)
     auto element = hint.element.ptr();
     if (!element || !element->is_connected())
         return;
+
+    // NB: The hint's element is outlined for a moment, so the user sees what was chosen, however slow the page is to
+    //     answer the click.
+    flash(element->document(), hint.rect, AK::Duration::from_milliseconds(300));
 
     Optional<String> link_url;
     // NB: The link's URL is resolved here, as its href getter isn't exported to this process's code.

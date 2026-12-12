@@ -113,7 +113,7 @@ private:
     void focus_input(Web::Page&, u32 count);
     void choose_next_scroll_area(Web::Page&, u32 count);
     // Outlines the rectangle of the document's viewport for a moment, to show what the keys have moved to.
-    void flash(Web::DOM::Document&, Web::CSSPixelRect);
+    void flash(Web::DOM::Document&, Web::CSSPixelRect, AK::Duration = AK::Duration::from_milliseconds(600));
     void flash_scroll_area(Web::Page&, Web::DOM::Element& area, size_t index, size_t count);
 
     void enter_hint_mode(Web::Page&, PageState&, HintAction);
