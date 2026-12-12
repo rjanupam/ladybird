@@ -1652,6 +1652,7 @@ public:
     Optional<Painting::DragImageOverlay> const& drag_image_overlay() const { return m_drag_image_overlay; }
     void set_drag_image_overlay(Optional<Painting::DragImageOverlay>);
     void set_vim_hint_overlay(Optional<Painting::VimHintOverlay>);
+    Optional<Painting::VimHintOverlay> const& vim_hint_overlay() const { return m_vim_hint_overlay; }
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
