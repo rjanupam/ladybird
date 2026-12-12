@@ -101,6 +101,7 @@ set(SOURCES
     WebView/AccessibilityNodeData.cpp
     WebView/Attribute.cpp
     WebView/BrowsingBehavior.cpp
+    WebView/VimConfig.cpp
     WebView/ConsoleOutput.cpp
     WebAuthentication/AuthenticatorMessages.cpp
     WebView/ConsoleOutputBuffer.cpp
