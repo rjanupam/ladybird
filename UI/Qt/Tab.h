@@ -215,6 +215,10 @@ public:
 
 public:
     void show_private_session_popover();
+    void show_site_settings_popover();
+    void show_zoom_popover(QAction& zoom_level);
+    // In the vim layout, the popovers about the site and the zoom popover stand on the status bar, and follow it.
+    void reposition_status_bar_popovers();
     void show_bookmark_popover();
     void close_popovers();
 
@@ -262,9 +266,7 @@ private:
     virtual void tab_settings_changed() override;
     virtual void config_variable_changed(WebView::ConfigVariableID) override;
 
-    void show_site_settings_popover();
     void refresh_site_settings_popover();
-    void show_zoom_popover(QAction& zoom_level);
     void show_translation_menu();
     void describe_display_sharing();
     void show_display_sharing_menu();
@@ -273,6 +275,10 @@ private:
     void update_tab_title();
     void leave_report_review();
     void position_private_session_popover();
+    void position_site_popover(Popover&) const;
+    void position_zoom_popover(Popover&) const;
+    void position_bookmark_popover();
+    bool popovers_stand_on_status_bar() const;
     QWidget& site_settings_anchor() const;
     void hide_hover_label();
     // The user sees the address of the page while answering what the browser asks for it.

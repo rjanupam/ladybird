@@ -21,6 +21,10 @@ public:
 
     QString elided_text() const;
 
+    // By default, the label asks for no width of its own. Where it asks for its text's, a layout gives it that much
+    // while there is room, and elides the text only once there isn't.
+    void set_prefers_text_width(bool);
+
     virtual QSize sizeHint() const override;
     virtual QSize minimumSizeHint() const override;
 
@@ -29,6 +33,7 @@ protected:
 
 private:
     Qt::TextElideMode m_elide_mode { Qt::ElideRight };
+    bool m_prefers_text_width { false };
 };
 
 }

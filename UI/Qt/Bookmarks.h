@@ -55,6 +55,8 @@ public:
     QMenu& create_context_menu_for_items(QWidget& parent, ReadonlySpan<String> ids, Function<void()> on_move, Function<void()> on_delete);
 
     QAction* toggle_bookmark_bar_action() { return m_toggle_bookmark_bar_action; }
+    QAction* toggle_bookmark_action() { return m_toggle_bookmark_action; }
+    QAction* bookmark_all_tabs_action() { return m_bookmark_all_tabs_action; }
     void update_toggle_bookmark_action();
     void open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab, WebContentView* source_view = nullptr);
 
