@@ -340,6 +340,7 @@ public:
     void did_request_certificate_warning(Badge<WebContentPage>, Web::HTML::CrossProcessId document_state_id);
     Optional<CertificateWarning> const& certificate_warning() const { return m_certificate_warning; }
     void answer_certificate_warning(Badge<CertificateUI>, URL::URL const& url, StringView fingerprint, bool trust);
+    bool has_trusted_certificate_exception() const;
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab);
     void open_url_in_new_window(URL::URL const&, IsPrivate);
     // Opens a blank tab that an extension asked for from this view: one of the application's, or a view of this view's

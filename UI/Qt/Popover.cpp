@@ -149,7 +149,9 @@ Popover::Popover(QWidget* parent)
     setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(POPOVER_SHADOW_MARGINS);
+    m_natural_shadow_margins = POPOVER_SHADOW_MARGINS;
+    m_shadow_margins = m_natural_shadow_margins;
+    layout->setContentsMargins(m_shadow_margins);
     layout->setSpacing(0);
 
     m_card = new QFrame(this);
@@ -169,6 +171,16 @@ void Popover::set_leaves_input_to_window(bool leaves_input_to_window)
 {
     setWindowFlags((leaves_input_to_window ? Qt::ToolTip : Qt::Popup) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_ShowWithoutActivating, leaves_input_to_window);
+}
+
+// NB: The card keeps its size, and the window grows or shrinks around it.
+void Popover::set_shadow_margins(QMargins margins)
+{
+    if (margins == m_shadow_margins)
+        return;
+    m_shadow_margins = margins;
+    layout()->setContentsMargins(margins);
+    adjustSize();
 }
 
 // An opening popover grows to its full size from a little smaller.
@@ -912,6 +924,7 @@ static int popover_card_x(Popover const& popover, PopoverAlignment alignment, QR
 // above the anchor when there is no room below it. Only the shadow around the card may reach past the edge of the screen.
 void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
+    popover.reset_shadow_margins();
     auto rect = anchor_rect.value_or(anchor.rect());
     auto margins = popover.layout()->contentsMargins();
     auto card_size = popover.size().shrunkBy(margins);
@@ -946,6 +959,7 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
 
 void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
+    popover.reset_shadow_margins();
     auto rect = anchor_rect.value_or(anchor.rect());
     auto margins = popover.layout()->contentsMargins();
     auto card_size = popover.size().shrunkBy(margins);
@@ -973,6 +987,44 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
     // The popover grows out of the corner of its card nearest the anchor.
     auto anchor_x = alignment == PopoverAlignment::Leading ? card_position.x() : card_position.x() + card_size.width();
     popover.set_anchor_point(QPoint(anchor_x, card_position.y() + card_size.height()));
+}
+
+void move_popover_above_bar(Popover& popover, QWidget& bar, QRect anchor_rect, PopoverAlignment alignment)
+{
+    // NB: The popover is sized to its card here, rather than as it is first shown, as its window may then be given a
+    //     size of its own below, which Qt would keep.
+    popover.adjustSize();
+    // NB: The card keeps clear of the window's edges by the gap it keeps from the bar.
+    auto card_size = popover.size().shrunkBy(popover.shadow_margins());
+    auto bar_top = bar.mapToGlobal(QPoint(0, 0)).y();
+    auto anchor_left = bar.mapToGlobal(anchor_rect.topLeft()).x();
+    auto anchor_right = bar.mapToGlobal(anchor_rect.topRight()).x();
+    auto card_x = alignment == PopoverAlignment::Leading ? anchor_left : anchor_right - card_size.width() + 1;
+    auto card_y = bar_top - POPOVER_ANCHOR_GAP - card_size.height();
+
+    auto* window = bar.window();
+    auto window_rect = QRect(window->mapToGlobal(QPoint(0, 0)), window->size());
+    auto min_x = window_rect.left() + POPOVER_ANCHOR_GAP;
+    auto max_x = window_rect.right() - POPOVER_ANCHOR_GAP - card_size.width() + 1;
+    card_x = max(min_x, min(card_x, max_x));
+    card_y = max(card_y, window_rect.top() + POPOVER_ANCHOR_GAP);
+    auto card_rect = QRect(QPoint(card_x, card_y), card_size);
+
+    // The bar is at the bottom of the window, which is often at the bottom of the screen, so the shadow below the card,
+    // and beside it near the window's edge, would reach past the screen. It is cut short at the window's edges, which
+    // keeps the popover on the screen wherever the window is.
+    auto margins = popover.natural_shadow_margins();
+    margins.setLeft(min(margins.left(), max(0, card_rect.left() - window_rect.left())));
+    margins.setTop(min(margins.top(), max(0, card_rect.top() - window_rect.top())));
+    margins.setRight(min(margins.right(), max(0, window_rect.right() - card_rect.right())));
+    margins.setBottom(min(margins.bottom(), max(0, window_rect.bottom() - card_rect.bottom())));
+    popover.set_shadow_margins(margins);
+    popover.setGeometry(QRect(card_rect.topLeft() - QPoint(margins.left(), margins.top()), card_size.grownBy(margins)));
+
+    // The popover grows out of the point of its card's bottom edge over the middle of the anchor.
+    auto anchor_center = (anchor_left + anchor_right) / 2;
+    auto origin_x = max(card_x, min(anchor_center, card_x + card_size.width()));
+    popover.set_anchor_point(QPoint(origin_x, card_rect.bottom() + 1));
 }
 
 // Cards that float over other content cast the same shadow as popovers, whether they are windows of their own or not.

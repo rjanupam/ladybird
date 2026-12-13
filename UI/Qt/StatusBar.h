@@ -20,9 +20,11 @@
 #include <QStringList>
 #include <QWidget>
 
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QTimer;
+class QToolButton;
 
 namespace Ladybird {
 
@@ -89,6 +91,17 @@ public:
     // A note shown in place of the address for a moment, such as the area the vim keys now scroll.
     void show_message(QString const&);
 
+    // In the vim layout, which has no toolbar, the parts of the bar that the popovers about the site, and the zoom
+    // popover, stand on.
+    QRect site_settings_anchor_rect() const;
+    QRect zoom_anchor_rect() const;
+    // For a popover with nothing on the bar to stand on, such as one of the toolbar's, which the vim layout hides.
+    QRect end_of_bar_rect() const;
+
+    // What the toolbar's downloads button shows. The vim layout hides the toolbar, so the bar has a button of its own,
+    // at its far end, for the downloads popover to stand on.
+    void set_downloads(bool has_downloads, Optional<double> active_progress, bool needs_attention, QString const& tooltip);
+
 protected:
     virtual void paintEvent(QPaintEvent*) override;
     virtual void contextMenuEvent(QContextMenuEvent*) override;
@@ -108,6 +121,7 @@ private:
     };
 
     void update_status();
+    void fit_tabs();
     void update_style();
     bool is_vim_layout() const;
     void update_completions();
@@ -134,13 +148,21 @@ private:
 
     QWidget* m_status_row { nullptr };
     QLabel* m_mode_label { nullptr };
-    StatusBarTabs* m_tabs { nullptr };
-    ElidedLabel* m_message_label { nullptr };
     QLabel* m_keys_label { nullptr };
+    StatusBarTabs* m_tabs { nullptr };
+    QWidget* m_address_row { nullptr };
+    QHBoxLayout* m_address_layout { nullptr };
+    QToolButton* m_security_button { nullptr };
+    ElidedLabel* m_message_label { nullptr };
+    QToolButton* m_find_button { nullptr };
     QLabel* m_loading_label { nullptr };
-    QLabel* m_zoom_label { nullptr };
-    QLabel* m_find_label { nullptr };
+    QToolButton* m_zoom_button { nullptr };
     QLabel* m_tabs_label { nullptr };
+    QToolButton* m_downloads_button { nullptr };
+    bool m_has_downloads { false };
+    Optional<double> m_active_download_progress;
+    bool m_downloads_need_attention { false };
+    QTimer* m_reposition_popovers_timer { nullptr };
 
     QWidget* m_command_row { nullptr };
     QLabel* m_prompt_label { nullptr };

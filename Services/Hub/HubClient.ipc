@@ -384,6 +384,7 @@ struct Hub::ViewState {
     Gfx::Color page_background_color;
     Optional<URL::Origin> permission_origin;
     Vector<WebView::SitePermissionRow> site_permission_rows;
+    bool has_trusted_certificate_exception;
 }
 
 // What the Hub tells the UI.

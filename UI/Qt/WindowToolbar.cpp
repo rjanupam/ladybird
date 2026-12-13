@@ -34,8 +34,10 @@
 #include <UI/Qt/PerformanceMonitorWidget.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
+#include <UI/Qt/StatusBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
+#include <UI/Qt/TabBar.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 #if defined(USE_DIRECTX)
@@ -2262,6 +2264,9 @@ void WindowToolbar::update_downloads_button()
         m_downloads_button->setToolTip(tooltip);
         m_downloads_button->setAccessibleName(tooltip);
     }
+
+    auto active_progress = button_state.active_download_count > 0 ? button_state.active_download_progress : Optional<double> {};
+    browser_window().tab_widget().status_bar().set_downloads(button_state.has_downloads, active_progress, browser_window().has_unseen_failed_downloads(), tooltip);
 }
 
 void WindowToolbar::update_downloads_popover()
@@ -2785,9 +2790,15 @@ void WindowToolbar::open_update_popover(QWidget& anchor, QString const& title, Q
 }
 
 // A button on the toolbar row hangs its popover below it. In the sidebar's footer, at the bottom of the window, the
-// popover stands on the button instead, reaching over the page.
+// popover stands on the button instead, reaching over the page. The vim layout has no toolbar, so the popover stands on
+// the far end of the status bar.
 void WindowToolbar::move_popover_to_button(Popover& popover, QWidget& button, Optional<QRect> button_rect)
 {
+    if (auto& tab_widget = browser_window().tab_widget(); tab_widget.is_vim_layout()) {
+        auto& status_bar = tab_widget.status_bar();
+        move_popover_above_bar(popover, status_bar, status_bar.end_of_bar_rect(), PopoverAlignment::Trailing);
+        return;
+    }
     if (m_arrangement == ToolbarArrangement::Sidebar)
         move_popover_above(popover, button, PopoverAlignment::Leading, button_rect);
     else

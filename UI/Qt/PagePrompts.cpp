@@ -100,6 +100,14 @@ void PagePrompts::update_chrome_style()
         m_passkey_popover->update_chrome_style(m_host.palette());
 }
 
+void PagePrompts::reposition_visible_popovers()
+{
+    if (auto* prompt = m_permission_prompts.current(); prompt && prompt->isVisible())
+        m_place_popover(*prompt);
+    if (m_passkey_popover && m_passkey_popover->isVisible())
+        m_place_popover(*m_passkey_popover);
+}
+
 void PagePrompts::did_crash()
 {
     m_permission_prompts.ignore_all();

@@ -201,8 +201,12 @@ void Application::add_global_application_actions(QWidget& parent)
     parent.addAction(m_open_file_action);
     parent.addAction(m_open_settings_action);
     parent.addAction(m_open_downloads_action);
-    if (m_bookmarks)
+    if (m_bookmarks) {
         parent.addAction(m_bookmarks->toggle_bookmark_bar_action());
+        // NB: These are in the Bookmarks menu too, but the menu bar may be hidden, as it is in the vim layout.
+        parent.addAction(m_bookmarks->toggle_bookmark_action());
+        parent.addAction(m_bookmarks->bookmark_all_tabs_action());
+    }
     parent.addAction(m_toggle_sidebar_action);
     parent.addAction(m_focus_location_action);
     parent.addAction(m_navigate_back_action);
