@@ -388,6 +388,7 @@ static constexpr auto DOWNLOAD_ICON_PATH = "M7.5 1.5v9M3.5 6.5l4 4 4-4M2.5 13.5h
 static constexpr auto AUDIO_ICON_PATH = "M1.5 5.5h2l4-3v10l-4-3h-2zM10.5 4.5c1.3.8 2 1.8 2 3s-.7 2.2-2 3"sv;
 static constexpr auto MUTED_ICON_PATH = "M1.5 5.5h2l4-3v10l-4-3h-2zM10.5 5.5l4 4M14.5 5.5l-4 4"sv;
 static constexpr auto WARNING_ICON_PATH = "M7.5 1.5l6.5 12H1zM7.5 5.5v4M7.5 11.5v.01"sv;
+static constexpr auto LOCK_ICON_PATH = "M4.5 7.5h7a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2"sv;
 static constexpr auto SEARCH_ICON_PATH = "M6.5 1.5a5 5 0 1 1 0 10a5 5 0 1 1 0-10zM10.5 10.5l4 4"sv;
 static constexpr auto ZOOM_OUT_ICON_PATH = "M2.5 7.5h10"sv;
 static constexpr auto PAUSE_ICON_PATH = "M5.5 3.5v9M10.5 3.5v9"sv;
@@ -494,6 +495,8 @@ static StringView chrome_icon_path(ChromeIcon icon)
         return CHECK_CIRCLE_ICON_PATH;
     case ChromeIcon::Warning:
         return WARNING_ICON_PATH;
+    case ChromeIcon::Lock:
+        return LOCK_ICON_PATH;
     case ChromeIcon::Pause:
         return PAUSE_ICON_PATH;
     case ChromeIcon::Feedback:
@@ -1013,6 +1016,7 @@ static ChromeIconEngine::Colors chrome_icon_colors(ChromeIcon icon, QPalette con
     case ChromeIcon::Star:
     case ChromeIcon::StarFilled:
     case ChromeIcon::SiteSettings:
+    case ChromeIcon::Lock:
     case ChromeIcon::Search:
     case ChromeIcon::Globe:
     case ChromeIcon::Volume:

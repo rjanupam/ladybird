@@ -190,8 +190,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_page_dialogs->on_before_unload_prompt = [this] { m_window->raise_for_close_prompt(); };
     m_page_dialogs->page_icon = [this] { return favicon_on_panel(); };
 
+    // NB: The prompts about a site stand on the status bar in the vim layout, as the other popovers about it do.
     m_page_prompts = make<PagePrompts>(*this, *m_view, [this](Popover& popover) {
-        move_popover_below(popover, site_settings_anchor(), PopoverAlignment::Leading);
+        position_site_popover(popover);
     });
 
     // The window's toolbar holds the address field while it shows this tab.
@@ -362,6 +363,14 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_url_change = [this](auto const& url) {
+        // NB: A new tab's address is hidden while it is typed in the field, until the field loses the focus. In the vim
+        //     layout, the field never has the focus, so the address shows once the tab goes elsewhere instead.
+        if (url_is_hidden() && !m_location_edit->hasFocus() && url != Application::settings().new_tab_page_url()) {
+            set_url_is_hidden(false);
+            m_location_edit->set_url(url);
+            emit url_changed();
+            return;
+        }
         m_location_edit->set_url(url);
     };
 
@@ -1178,9 +1187,19 @@ void Tab::show_zoom_popover(QAction& zoom_level)
     auto& popover = *m_zoom_popover;
     popover.setStyleSheet(ChromeStyle::zoom_popover_style_sheet(Theme::chrome_palette(*this)));
     popover.adjustSize();
-    // The panel hangs from the address field, lined up with its right edge.
-    move_popover_below(popover, *m_location_edit);
+    position_zoom_popover(popover);
     popover.show();
+    position_zoom_popover(popover);
+}
+
+// The zoom popover hangs from the address field, lined up with its right edge, or stands on the zoom on the status bar.
+void Tab::position_zoom_popover(Popover& popover) const
+{
+    if (popovers_stand_on_status_bar()) {
+        auto& status_bar = m_window->tab_widget().status_bar();
+        move_popover_above_bar(popover, status_bar, status_bar.zoom_anchor_rect(), PopoverAlignment::Trailing);
+        return;
+    }
     move_popover_below(popover, *m_location_edit);
 }
 
@@ -1216,10 +1235,20 @@ void Tab::show_bookmark_popover()
     }
     m_bookmark_popover->update_chrome_style(palette());
     m_bookmark_popover->set_bookmark(bookmark->id, just_added);
-    auto& anchor = m_location_edit->trailing_action_button();
-    move_popover_below(*m_bookmark_popover, anchor);
+    position_bookmark_popover();
     m_bookmark_popover->show();
-    move_popover_below(*m_bookmark_popover, anchor);
+    position_bookmark_popover();
+}
+
+// The bookmark popover hangs from the star in the address field, or stands on the address on the status bar.
+void Tab::position_bookmark_popover()
+{
+    if (popovers_stand_on_status_bar()) {
+        auto& status_bar = m_window->tab_widget().status_bar();
+        move_popover_above_bar(*m_bookmark_popover, status_bar, status_bar.site_settings_anchor_rect(), PopoverAlignment::Leading);
+        return;
+    }
+    move_popover_below(*m_bookmark_popover, m_location_edit->trailing_action_button());
 }
 
 void Tab::close_popovers()
@@ -1296,10 +1325,42 @@ void Tab::show_site_settings_popover()
             .permissions = view().site_permission_rows(),
         });
     }
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    position_site_popover(*m_site_settings_popover);
     m_site_settings_popover->show();
-    move_popover_below(*m_site_settings_popover, site_settings_anchor(), PopoverAlignment::Leading);
+    position_site_popover(*m_site_settings_popover);
     m_site_settings_popover->raise();
+}
+
+// In the vim layout there is no toolbar, so the popovers stand on the status bar at the bottom of the window instead.
+bool Tab::popovers_stand_on_status_bar() const
+{
+    return m_window && m_window->tab_widget().is_vim_layout();
+}
+
+// The popovers about a site hang from the site settings button, lined up with its leading edge, or stand on the
+// security button on the status bar.
+void Tab::position_site_popover(Popover& popover) const
+{
+    if (popovers_stand_on_status_bar()) {
+        auto& status_bar = m_window->tab_widget().status_bar();
+        move_popover_above_bar(popover, status_bar, status_bar.site_settings_anchor_rect(), PopoverAlignment::Leading);
+        return;
+    }
+    move_popover_below(popover, site_settings_anchor(), PopoverAlignment::Leading);
+}
+
+void Tab::reposition_status_bar_popovers()
+{
+    if (!popovers_stand_on_status_bar())
+        return;
+    if (m_site_settings_popover && m_site_settings_popover->isVisible())
+        position_site_popover(*m_site_settings_popover);
+    if (m_page_prompts)
+        m_page_prompts->reposition_visible_popovers();
+    if (m_zoom_popover && m_zoom_popover->isVisible())
+        position_zoom_popover(*m_zoom_popover);
+    if (m_bookmark_popover && m_bookmark_popover->isVisible())
+        position_bookmark_popover();
 }
 
 // What the popovers about a site hang from: the site settings button, or the field before the button is first shown.
@@ -1347,6 +1408,11 @@ void Tab::position_private_session_popover()
 
     m_private_session_popover->adjustSize();
 
+    if (popovers_stand_on_status_bar()) {
+        auto& status_bar = m_window->tab_widget().status_bar();
+        move_popover_above_bar(*m_private_session_popover, status_bar, status_bar.end_of_bar_rect(), PopoverAlignment::Trailing);
+        return;
+    }
     move_popover_below(*m_private_session_popover, m_window->ladybird_button(), PopoverAlignment::Leading, m_window->ladybird_button().tile_rect());
 }
 

@@ -5104,7 +5104,10 @@ void TabWidget::show_all_tabs()
 
     update_all_tabs_entries();
 
-    if (m_all_tabs_button->isVisible()) {
+    // NB: The vim layout lists the tabs on the status bar, at the start of which the list stands.
+    if (is_vim_layout()) {
+        move_popover_above_bar(*m_all_tabs_popover, *m_status_bar, QRect(0, 0, 1, m_status_bar->height()), PopoverAlignment::Leading);
+    } else if (m_all_tabs_button->isVisible()) {
         auto button_center = m_all_tabs_button->mapTo(window(), m_all_tabs_button->rect().center());
         auto alignment = button_center.x() > window()->width() / 2 ? PopoverAlignment::Trailing : PopoverAlignment::Leading;
         if (toolbar_is_in_sidebar())

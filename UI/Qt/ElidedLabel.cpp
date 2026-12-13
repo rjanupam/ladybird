@@ -18,10 +18,17 @@ ElidedLabel::ElidedLabel(QString text, Qt::TextElideMode elide_mode, QWidget* pa
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 }
 
+void ElidedLabel::set_prefers_text_width(bool prefers_text_width)
+{
+    m_prefers_text_width = prefers_text_width;
+    setSizePolicy(prefers_text_width ? QSizePolicy::Preferred : QSizePolicy::Ignored, QSizePolicy::Preferred);
+    updateGeometry();
+}
+
 QSize ElidedLabel::sizeHint() const
 {
     auto size = QLabel::sizeHint();
-    size.setWidth(0);
+    size.setWidth(m_prefers_text_width && !text().isEmpty() ? fontMetrics().horizontalAdvance(text()) + 1 : 0);
     return size;
 }
 

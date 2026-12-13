@@ -23,6 +23,7 @@
 #include <UI/Qt/TabBar.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
+#include <UI/Qt/WindowToolbar.h>
 
 #include <QAction>
 #include <QApplication>
@@ -39,6 +40,7 @@
 #include <QPixmap>
 #include <QTextLayout>
 #include <QTimer>
+#include <QToolButton>
 #include <QWheelEvent>
 
 namespace Ladybird {
@@ -739,6 +741,39 @@ static QLabel* make_label(QWidget* parent)
     return label;
 }
 
+static constexpr int BUTTON_HEIGHT = 20;
+static constexpr int BUTTON_ICON_SIZE = 14;
+// The least room the address keeps in the vim layout, however many tabs there are.
+static constexpr int MIN_ADDRESS_WIDTH = 180;
+
+// A button on the bar, in the vim layout, that opens a popover above the bar or acts on the page. It is flat until hovered.
+static QToolButton* make_button(QWidget* parent, Function<void()> on_click)
+{
+    auto* button = new QToolButton(parent);
+    button->setAutoRaise(true);
+    button->setFocusPolicy(Qt::NoFocus);
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setIconSize({ BUTTON_ICON_SIZE, BUTTON_ICON_SIZE });
+    button->setFixedHeight(BUTTON_HEIGHT);
+    button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    QObject::connect(button, &QToolButton::clicked, parent, [on_click = AK::move(on_click)] { on_click(); });
+    return button;
+}
+
+static void set_button_ink(QToolButton& button, QColor ink, Theme::ChromeColors const& chrome)
+{
+    auto padding = button.text().isEmpty() ? 3 : 5;
+    // NB: The bar updates as often as the hovered link changes, and a style sheet is costly to apply again.
+    auto style_key = qformatted("{} {} {}", ink.name(QColor::HexArgb), padding, chrome.hover.name(QColor::HexArgb));
+    if (button.property("ladybird_ink").toString() == style_key)
+        return;
+    button.setProperty("ladybird_ink", style_key);
+    button.setStyleSheet(qformatted(
+        "QToolButton {{ background: transparent; border: none; border-radius: 5px; color: {}; padding: 0 {}px; }}"
+        "QToolButton:hover {{ background: {}; }}",
+        ink.name(QColor::HexArgb), padding, chrome.hover.name(QColor::HexArgb)));
+}
+
 // The chip at the start of the bar: the vim mode of the page, or what the command line is for.
 enum class Chip : u8 {
     Normal,
@@ -857,26 +892,80 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     m_mode_label->setAutoFillBackground(true);
     status_layout->addWidget(m_mode_label);
 
+    m_keys_label = make_label(m_status_row);
+    status_layout->addWidget(m_keys_label);
+
     m_tabs = new StatusBarTabs(m_tab_widget, m_status_row);
     m_tabs->hide();
     status_layout->addWidget(m_tabs);
 
-    m_message_label = new ElidedLabel({}, Qt::ElideMiddle, m_status_row);
-    m_message_label->setTextFormat(Qt::PlainText);
-    m_message_label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_message_label->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
-    status_layout->addWidget(m_message_label, 1);
+    // The address, with the security button before it. In the vim layout it goes to the far end of the room the tabs
+    // leave, and the button hugs it.
+    m_address_row = new QWidget(m_status_row);
+    m_address_row->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_address_row->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    auto* address_layout = new QHBoxLayout(m_address_row);
+    address_layout->setContentsMargins(0, 0, 0, 0);
+    address_layout->setSpacing(2);
+    address_layout->addStretch(1);
 
-    m_keys_label = make_label(m_status_row);
+    m_security_button = make_button(m_address_row, [this] {
+        if (m_tab && m_tab->is_loaded())
+            m_tab->show_site_settings_popover();
+    });
+    m_security_button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_security_button->hide();
+    address_layout->addWidget(m_security_button);
+
+    m_message_label = new ElidedLabel({}, Qt::ElideMiddle, m_address_row);
+    m_message_label->setTextFormat(Qt::PlainText);
+    m_message_label->set_prefers_text_width(true);
+    m_message_label->setProperty(WINDOW_DRAG_REGION_PROPERTY, true);
+    address_layout->addWidget(m_message_label);
+    address_layout->addStretch(0);
+    m_address_layout = address_layout;
+
+    status_layout->addWidget(m_address_row, 1);
+
+    // What the page is up to, at the end of the bar.
+    m_find_button = make_button(m_status_row, [this] {
+        if (!m_tab || !m_tab->is_loaded())
+            return;
+        if (m_tab->find_match_count().value_or(0) > 0)
+            m_tab->view().find_in_page_next_match();
+        else
+            open_search();
+    });
     m_loading_label = make_label(m_status_row);
-    m_zoom_label = make_label(m_status_row);
-    m_find_label = make_label(m_status_row);
+    m_loading_label->setText(QStringLiteral("Loading…"));
+    m_zoom_button = make_button(m_status_row, [this] {
+        if (m_tab && m_tab->is_loaded())
+            m_tab->show_zoom_popover(m_tab->view().reset_zoom_action());
+    });
+    m_zoom_button->setToolTip(QStringLiteral("Zoom level"));
     m_tabs_label = make_label(m_status_row);
-    status_layout->addWidget(m_keys_label);
-    status_layout->addWidget(m_find_label);
+    m_downloads_button = make_button(m_status_row, [this] {
+        if (auto* window = m_tab ? m_tab->browser_window() : nullptr)
+            window->toolbar().show_downloads_popover();
+    });
+    m_downloads_button->hide();
+    status_layout->addWidget(m_find_button);
     status_layout->addWidget(m_loading_label);
-    status_layout->addWidget(m_zoom_label);
+    status_layout->addWidget(m_zoom_button);
     status_layout->addWidget(m_tabs_label);
+    status_layout->addWidget(m_downloads_button);
+
+    // NB: The popovers that stand on the bar follow the part of it they stand on.
+    m_reposition_popovers_timer = new QTimer(this);
+    m_reposition_popovers_timer->setSingleShot(true);
+    m_reposition_popovers_timer->setInterval(0);
+    connect(m_reposition_popovers_timer, &QTimer::timeout, this, [this] {
+        if (m_tab && is_vim_layout())
+            m_tab->reposition_status_bar_popovers();
+    });
+    for (QWidget* widget : { static_cast<QWidget*>(m_security_button), static_cast<QWidget*>(m_message_label), static_cast<QWidget*>(m_zoom_button) })
+        widget->installEventFilter(this);
+
     layout->addWidget(m_status_row, 1);
 
     m_command_row = new QWidget(this);
@@ -1032,12 +1121,65 @@ void StatusBar::show_message(QString const& message)
     update_status();
 }
 
+// The end of the bar, for a popover with nothing on the bar to stand on. The downloads button, where there is one, is
+// last on the bar, so the downloads popover stands on it.
+QRect StatusBar::end_of_bar_rect() const
+{
+    if (m_downloads_button->isVisible())
+        return QRect(m_downloads_button->mapTo(this, QPoint(0, 0)), m_downloads_button->size());
+    return QRect(width() - BAR_HORIZONTAL_MARGIN - 1, 0, 1, height());
+}
+
+void StatusBar::set_downloads(bool has_downloads, Optional<double> active_progress, bool needs_attention, QString const& tooltip)
+{
+    m_has_downloads = has_downloads;
+    m_active_download_progress = active_progress;
+    m_downloads_need_attention = needs_attention;
+    m_downloads_button->setToolTip(tooltip);
+    m_downloads_button->setAccessibleName(tooltip);
+    update_status();
+}
+
+QRect StatusBar::site_settings_anchor_rect() const
+{
+    // NB: While a link is hovered, the button gives way to it, and the popovers stand on the address's place instead.
+    if (m_security_button->isVisible())
+        return QRect(m_security_button->mapTo(this, QPoint(0, 0)), m_security_button->size());
+    if (!m_message_label->text().isEmpty())
+        return QRect(m_message_label->mapTo(this, QPoint(0, 0)), m_message_label->size());
+    return end_of_bar_rect();
+}
+
+QRect StatusBar::zoom_anchor_rect() const
+{
+    if (m_zoom_button->isVisible())
+        return QRect(m_zoom_button->mapTo(this, QPoint(0, 0)), m_zoom_button->size());
+    return end_of_bar_rect();
+}
+
+enum class SecurityIndicator : u8 {
+    VerifiedHTTPS,
+    CertificateException,
+    InsecureHTTP,
+    LocalOrInternal,
+};
+
+static SecurityIndicator security_indicator_for(Tab& tab)
+{
+    auto const& url = tab.url();
+    if (url.scheme() == "https"sv)
+        return tab.view().has_trusted_certificate_exception() ? SecurityIndicator::CertificateException : SecurityIndicator::VerifiedHTTPS;
+    if (url.scheme() == "http"sv && !(url.host().has_value() && url.host()->is_loopback_or_localhost()))
+        return SecurityIndicator::InsecureHTTP;
+    return SecurityIndicator::LocalOrInternal;
+}
+
 void StatusBar::update_status()
 {
     auto const& chrome = Theme::chrome(*this);
-
     auto* tab = m_tab && m_tab->is_loaded() ? m_tab.data() : nullptr;
     auto* window = tab ? tab->browser_window() : nullptr;
+    auto vim_layout = is_vim_layout();
 
     // The mode
     auto mode = tab ? tab->vim_mode() : WebView::VimKeysMode::Normal;
@@ -1048,57 +1190,117 @@ void StatusBar::update_status()
         m_mode_label->show();
     }
 
-    // The count and keys typed toward a command
+    // The count and keys typed toward a command, beside the mode chip.
     auto keys = tab ? tab->vim_keys() : QString {};
     if (tab && tab->vim_count() != 0)
         keys.prepend(QString::number(tab->vim_count()));
     m_keys_label->setText(keys);
     m_keys_label->setVisible(!keys.isEmpty());
 
-    // A note, the hovered link, or the page's address
+    // A note, the hovered link, or the page's address. In the vim layout, which has no address field, the address is
+    // shortened as the field would show it, and the security button goes before it.
     auto message_palette = m_message_label->palette();
+    bool shows_address = false;
     if (!m_message.isEmpty()) {
         m_message_label->setText(m_message);
+        m_message_label->setToolTip(m_message);
         message_palette.setColor(QPalette::WindowText, chrome.text);
     } else if (tab && !tab->hovered_link().isEmpty()) {
         m_message_label->setText(tab->hovered_link());
+        m_message_label->setToolTip(tab->hovered_link());
         message_palette.setColor(QPalette::WindowText, chrome.text);
     } else if (tab && !tab->url_is_hidden()) {
-        m_message_label->setText(qstring_from_ak_string(tab->url().serialize()));
+        auto address = qstring_from_ak_string(tab->url().serialize());
+        auto shown_address = address;
+        if (vim_layout && tab->url().scheme() == "https"sv)
+            shown_address.remove(0, QStringLiteral("https://").length());
+        m_message_label->setText(shown_address);
+        m_message_label->setToolTip(address);
         message_palette.setColor(QPalette::WindowText, chrome.muted);
+        shows_address = true;
     } else {
         m_message_label->setText({});
+        m_message_label->setToolTip({});
     }
     m_message_label->setPalette(message_palette);
-    m_message_label->setToolTip(m_message_label->text());
+    // NB: The label is as wide as its text while there is room, so the security button stays beside it. The address
+    //     stands at the far end of the bar in the vim layout, and at its start otherwise.
+    m_message_label->setAlignment(Qt::AlignVCenter | (vim_layout ? Qt::AlignRight : Qt::AlignLeft));
+    m_address_layout->setStretch(0, vim_layout ? 1 : 0);
+    m_address_layout->setStretch(3, vim_layout ? 0 : 1);
     m_message_label->update();
+
+    if (vim_layout && shows_address) {
+        auto icon = ChromeIcon::SiteSettings;
+        auto ink = chrome.muted;
+        QString tooltip;
+        switch (security_indicator_for(*tab)) {
+        case SecurityIndicator::VerifiedHTTPS:
+            icon = ChromeIcon::Lock;
+            tooltip = QStringLiteral("Connection is secure");
+            break;
+        case SecurityIndicator::CertificateException:
+            icon = ChromeIcon::Warning;
+            ink = chrome.warning;
+            tooltip = QStringLiteral("You chose to trust this site's certificate");
+            break;
+        case SecurityIndicator::InsecureHTTP:
+            icon = ChromeIcon::Warning;
+            ink = chrome.warning;
+            tooltip = QStringLiteral("Connection is not secure");
+            break;
+        case SecurityIndicator::LocalOrInternal:
+            tooltip = QStringLiteral("Site settings");
+            break;
+        }
+        m_security_button->setIcon(create_chrome_icon(icon, ink));
+        m_security_button->setToolTip(tooltip);
+        m_security_button->show();
+    } else {
+        m_security_button->hide();
+    }
 
     // The matches of a search made from the bar.
     if (tab && !m_search_query.isEmpty() && tab->find_match_count().has_value()) {
         auto total = *tab->find_match_count();
-        m_find_label->setText(total == 0 ? qformatted("/{}: no matches", m_search_query) : qformatted("/{}  {}/{}", m_search_query, tab->find_current_match() + 1, total));
-        m_find_label->show();
+        auto ink = total == 0 ? chrome.warning : Theme::accent();
+        m_find_button->setIcon(create_chrome_icon(ChromeIcon::Search, ink));
+        m_find_button->setText(total == 0 ? QStringLiteral("No matches") : qformatted("{}/{}", tab->find_current_match() + 1, total));
+        m_find_button->setToolTip(total == 0 ? qformatted("/{}: no matches", m_search_query) : qformatted("/{}: match {} of {}", m_search_query, tab->find_current_match() + 1, total));
+        set_button_ink(*m_find_button, ink, chrome);
+        m_find_button->show();
     } else {
-        m_find_label->hide();
+        m_find_button->hide();
     }
 
-    m_loading_label->setText("Loading…");
-    m_loading_label->setVisible(tab && tab->is_loading());
+    // NB: In the vim layout, the tabs mark those that load.
+    m_loading_label->setVisible(!vim_layout && tab && tab->is_loading());
 
     auto* zoom_action = tab ? &tab->view().reset_zoom_action() : nullptr;
-    m_zoom_label->setText(zoom_action ? zoom_action->text() : QString {});
-    m_zoom_label->setVisible(zoom_action && zoom_action->isVisible());
+    m_zoom_button->setText(zoom_action ? zoom_action->text() : QString {});
+    set_button_ink(*m_zoom_button, chrome.muted, chrome);
+    m_zoom_button->setVisible(zoom_action && zoom_action->isVisible());
 
-    // In the vim layout, the bar lists the tabs, and the address goes to its far end.
-    auto vim_layout = is_vim_layout();
-    m_tabs->setVisible(vim_layout);
-    if (vim_layout) {
-        // NB: The address takes whatever room the tabs leave, so the tabs are given their room first, up to two thirds
-        //     of the bar.
-        m_tabs->setFixedWidth(min(m_tabs->sizeHint().width(), max(120, width() * 2 / 3)));
-        m_tabs->refresh();
+    // The downloads, in the vim layout only, as the toolbar has them otherwise. A download that goes on shows how far
+    // it has come, and one that failed shows a warning.
+    if (vim_layout && m_has_downloads) {
+        auto ink = chrome.muted;
+        if (m_downloads_need_attention)
+            ink = chrome.warning;
+        else if (m_active_download_progress.has_value())
+            ink = Theme::accent();
+        m_downloads_button->setIcon(create_chrome_icon(ChromeIcon::Download, ink));
+        m_downloads_button->setText(m_active_download_progress.has_value() ? qformatted("{}%", static_cast<int>(*m_active_download_progress * 100)) : QString {});
+        m_downloads_button->setToolButtonStyle(m_downloads_button->text().isEmpty() ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        set_button_ink(*m_downloads_button, ink, chrome);
+        m_downloads_button->show();
+    } else {
+        m_downloads_button->hide();
     }
-    m_message_label->setAlignment(Qt::AlignVCenter | (vim_layout ? Qt::AlignRight : Qt::AlignLeft));
+
+    // NB: Outside the vim layout, the toolbar has the buttons for the site and the zoom, and the bar only tells.
+    for (auto* button : { m_find_button, m_zoom_button })
+        button->setAttribute(Qt::WA_TransparentForMouseEvents, !vim_layout);
 
     if (window && !vim_layout) {
         auto index = window->tab_index(tab);
@@ -1107,6 +1309,34 @@ void StatusBar::update_status()
     } else {
         m_tabs_label->hide();
     }
+
+    // In the vim layout, the bar lists the tabs between the mode and the address.
+    m_tabs->setVisible(vim_layout);
+    if (vim_layout)
+        fit_tabs();
+}
+
+// The tabs take the room the rest of the bar leaves them, short of the least room the address keeps.
+void StatusBar::fit_tabs()
+{
+    auto* status_layout = m_status_row->layout();
+    auto spacing = status_layout->spacing();
+    auto margins = status_layout->contentsMargins();
+
+    int room = m_status_row->width() - margins.left() - margins.right();
+    for (auto* widget : { static_cast<QWidget*>(m_mode_label), static_cast<QWidget*>(m_keys_label), static_cast<QWidget*>(m_find_button), static_cast<QWidget*>(m_zoom_button), static_cast<QWidget*>(m_downloads_button) }) {
+        // NB: The mode chip has a fixed width, which its size hint doesn't know.
+        if (!widget->isHidden())
+            room -= widget->sizeHint().expandedTo(widget->minimumSize()).boundedTo(widget->maximumSize()).width() + spacing;
+    }
+    // The spacing between the tabs and the address, and the address's least room.
+    room -= spacing;
+    room -= min(m_address_layout->sizeHint().width(), MIN_ADDRESS_WIDTH);
+
+    // NB: The current tab keeps its room, even where the address then has less than its least.
+    auto tabs_width = max(m_tabs->minimumSizeHint().width(), min(room, m_tabs->sizeHint().width()));
+    m_tabs->setFixedWidth(tabs_width);
+    m_tabs->refresh();
 }
 
 void StatusBar::update_style()
@@ -1133,17 +1363,17 @@ void StatusBar::update_style()
     m_prompt_label->setFixedWidth(chip_width);
     set_chip(*m_prompt_label, m_search_mode ? Chip::Search : Chip::Command);
     m_keys_label->setFont(key_font(13));
-    m_find_label->setFont(key_font(13));
 
-    for (auto* label : { m_loading_label, m_zoom_label, m_tabs_label }) {
+    auto keys_palette = m_keys_label->palette();
+    keys_palette.setColor(QPalette::WindowText, Theme::accent());
+    m_keys_label->setPalette(keys_palette);
+
+    set_button_ink(*m_security_button, chrome.muted, chrome);
+    for (auto* label : { m_loading_label, m_tabs_label }) {
         auto palette = label->palette();
         palette.setColor(QPalette::WindowText, chrome.muted);
         label->setPalette(palette);
     }
-    auto keys_palette = m_keys_label->palette();
-    keys_palette.setColor(QPalette::WindowText, Theme::accent());
-    m_keys_label->setPalette(keys_palette);
-    m_find_label->setPalette(keys_palette);
 
     // The command line is part of the bar, rather than a field of its own on it.
     auto selection = Theme::address_field_text_selection(palette(), QPalette::Active);
@@ -1193,12 +1423,14 @@ void StatusBar::resizeEvent(QResizeEvent* event)
     if (is_vim_layout())
         update_status();
     position_panel();
+    m_reposition_popovers_timer->start();
 }
 
 void StatusBar::moveEvent(QMoveEvent* event)
 {
     QWidget::moveEvent(event);
     position_panel();
+    m_reposition_popovers_timer->start();
 }
 
 // Command line
@@ -1289,6 +1521,19 @@ void StatusBar::close_command_line()
 
 bool StatusBar::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_security_button || watched == m_message_label || watched == m_zoom_button) {
+        switch (event->type()) {
+        case QEvent::Move:
+        case QEvent::Resize:
+        case QEvent::Show:
+        case QEvent::Hide:
+            m_reposition_popovers_timer->start();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
     if (watched != m_command_line)
         return QWidget::eventFilter(watched, event);
 

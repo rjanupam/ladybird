@@ -52,6 +52,14 @@ public:
 
     void set_passes_scrolling_through(bool passes_scrolling_through) { m_passes_scrolling_through = passes_scrolling_through; }
 
+    // The room around the card for its shadow. It may be cut short where the window would otherwise reach past the edge
+    // of the screen, which Wayland compositors answer by sliding the whole popover, card and all, back onto the screen.
+    QMargins shadow_margins() const { return m_shadow_margins; }
+    void set_shadow_margins(QMargins);
+    // The room the popover's shadow takes when nothing cuts it short.
+    QMargins natural_shadow_margins() const { return m_natural_shadow_margins; }
+    void reset_shadow_margins() { set_shadow_margins(m_natural_shadow_margins); }
+
     virtual void setVisible(bool) override;
     void close_immediately();
     // Closes the popover, as another window is about to be activated.
@@ -85,6 +93,8 @@ private:
     PopoverArrow* m_arrow { nullptr };
     bool m_arrow_reaches_tip { false };
     bool m_card_is_below_arrow_tip { false };
+    QMargins m_shadow_margins;
+    QMargins m_natural_shadow_margins;
 #if defined(AK_OS_MACOS)
     QPointer<QWidget> m_opening_snapshot;
     Optional<QPixmap> m_closing_picture;
@@ -195,6 +205,8 @@ enum class PopoverAlignment : u8 {
 void move_popover_below(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Trailing, Optional<QRect> anchor_rect = {});
 // The popover stands on the anchor, for an anchor near the bottom of the window.
 void move_popover_above(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Leading, Optional<QRect> anchor_rect = {});
+// The popover stands on a bar along the bottom of the window, over the given part of the bar, and stays within the window.
+void move_popover_above_bar(Popover&, QWidget& bar, QRect anchor_rect, PopoverAlignment);
 int room_for_popover_below(Popover const&, QWidget const& anchor);
 int room_for_popover_above(Popover const&, QWidget const& anchor);
 // The screen that a popover below or above the anchor is kept on, if any.

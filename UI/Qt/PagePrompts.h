@@ -38,6 +38,8 @@ public:
     void host_visibility_changed();
     void update_chrome_style();
     void did_crash();
+    // Places the prompts that are showing again, such as when what they stand on has moved.
+    void reposition_visible_popovers();
 
 private:
     bool is_host_shown_to_user() const;

@@ -1267,6 +1267,20 @@ void ViewImplementation::answer_certificate_warning(Badge<CertificateUI>, URL::U
     load(move(navigation));
 }
 
+bool ViewImplementation::has_trusted_certificate_exception() const
+{
+    auto const& current_url = url();
+    if (current_url.scheme() != "https"sv)
+        return false;
+    auto host = current_url.serialized_host().to_byte_string();
+    auto port = current_url.port_or_default();
+    for (auto const& exception : session().trusted_certificates) {
+        if (exception.host == host && exception.port == port)
+            return true;
+    }
+    return false;
+}
+
 void ViewImplementation::reload(BypassCache bypass_cache)
 {
     m_history_visit_transition_for_next_load = HistoryVisitTransition::Reload;

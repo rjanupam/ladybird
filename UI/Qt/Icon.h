@@ -59,6 +59,7 @@ enum class ChromeIcon {
     SecurityKey,
     CheckCircle,
     Document,
+    Lock,
     Network,
     Compositor,
     Hub,
