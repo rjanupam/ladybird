@@ -31,8 +31,9 @@ public:
     explicit TabCycler(BrowserWindow&);
     virtual ~TabCycler() override;
 
-    // The window tells of every tab that becomes its current tab.
+    // The window tells of every tab that becomes its current tab, and every tab opened in the background.
     void tab_activated(Tab&);
+    void tab_opened_in_background(Tab&);
 
     void cycle(bool backwards);
 
@@ -51,7 +52,7 @@ private:
     void stop();
 
     BrowserWindow& m_window;
-    Vector<QPointer<Tab>> m_recently_used_tabs;
+    RecentTabOrder<QPointer<Tab>> m_recent_tabs;
 
     bool m_cycling { false };
     TabCycle<QPointer<Tab>> m_cycle;

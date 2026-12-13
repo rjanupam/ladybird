@@ -57,8 +57,17 @@ void TabCycler::tab_activated(Tab& tab)
     if (m_cycling)
         stop();
 
-    m_recently_used_tabs.remove_all_matching([&](auto const& entry) { return !entry || entry.data() == &tab; });
-    m_recently_used_tabs.prepend(&tab);
+    m_recent_tabs.remove_if([](auto const& entry) { return !entry; });
+    m_recent_tabs.activate(&tab);
+}
+
+void TabCycler::tab_opened_in_background(Tab& tab)
+{
+    m_recent_tabs.remove_if([](auto const& entry) { return !entry; });
+    Optional<QPointer<Tab>> current;
+    if (auto* current_tab = m_window.current_tab())
+        current = current_tab;
+    m_recent_tabs.open_in_background(&tab, current);
 }
 
 Vector<Tab*> TabCycler::tabs_in_recently_used_order() const
@@ -70,9 +79,9 @@ Vector<Tab*> TabCycler::tabs_in_recently_used_order() const
     };
 
     add(m_window.current_tab());
-    for (auto const& tab : m_recently_used_tabs)
+    for (auto const& tab : m_recent_tabs.tabs())
         add(tab.data());
-    // Tabs that were never used, such as ones opened in the background, come last, in the order of the tab strip.
+    // Tabs that were never used, such as ones opened in the background at startup, come last, in the order of the tab strip.
     for (int index = 0; index < m_window.tab_count(); ++index)
         add(m_window.tab_at(index));
     return tabs;

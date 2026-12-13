@@ -83,3 +83,26 @@ TEST_CASE(removing_every_tab_empties_the_cycle)
 
     EXPECT_EQ(cycle.size(), 0u);
 }
+
+TEST_CASE(background_opened_tab_follows_the_current_tab)
+{
+    RecentTabOrder<int> order;
+    order.activate(2);
+    order.activate(1);
+
+    order.open_in_background(3, 1);
+    EXPECT_EQ(order.tabs(), (Vector<int> { 1, 3, 2 }));
+
+    order.open_in_background(4, 1);
+    EXPECT_EQ(order.tabs(), (Vector<int> { 1, 4, 3, 2 }));
+
+    order.activate(3);
+    EXPECT_EQ(order.tabs(), (Vector<int> { 3, 1, 4, 2 }));
+}
+
+TEST_CASE(background_opened_tab_puts_untracked_current_tab_first)
+{
+    RecentTabOrder<int> order;
+    order.open_in_background(2, 1);
+    EXPECT_EQ(order.tabs(), (Vector<int> { 1, 2 }));
+}

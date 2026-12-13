@@ -955,6 +955,8 @@ Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, Optional
     m_tabs_container->add_tab(tab, "New Tab");
     if (activate_tab == Web::HTML::ActivateTab::Yes)
         m_tabs_container->set_current_tab(tab);
+    else if (m_tab_cycler && m_current_tab != tab)
+        m_tab_cycler->tab_opened_in_background(*tab);
 
     initialize_tab(tab);
     return *tab;
@@ -1083,10 +1085,14 @@ Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate
     // A new tab is unpinned, so it never lands inside the pinned group.
     m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, false), tab, "New Tab");
 
-    if (activate_tab == Web::HTML::ActivateTab::Yes)
+    if (activate_tab == Web::HTML::ActivateTab::Yes) {
         m_tabs_container->set_current_tab(tab);
-    else if (location.kind() == TabLocation::Kind::AfterCurrentTab)
-        m_background_tabs_from_current_tab.append(tab);
+    } else {
+        if (location.kind() == TabLocation::Kind::AfterCurrentTab)
+            m_background_tabs_from_current_tab.append(tab);
+        if (m_tab_cycler && m_current_tab != tab && !reopened.has_value())
+            m_tab_cycler->tab_opened_in_background(*tab);
+    }
 
     initialize_tab(tab, AK::move(reopened));
 

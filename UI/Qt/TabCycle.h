@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Assertions.h>
+#include <AK/Optional.h>
 #include <AK/Vector.h>
 
 namespace Ladybird {
@@ -70,6 +71,41 @@ public:
 private:
     Vector<Handle> m_tabs;
     size_t m_selected { 0 };
+};
+
+// The recently used order of tabs in a window. A tab that becomes current goes to the front; a tab opened in the
+// background goes right after the current tab, so Ctrl+Tab reaches it first rather than at the end of the tab strip.
+template<typename Handle>
+class RecentTabOrder {
+public:
+    void activate(Handle tab)
+    {
+        m_tabs.remove_all_matching([&](auto const& entry) { return entry == tab; });
+        m_tabs.prepend(move(tab));
+    }
+
+    void open_in_background(Handle tab, Optional<Handle> current_tab)
+    {
+        m_tabs.remove_all_matching([&](auto const& entry) { return entry == tab; });
+        if (current_tab.has_value() && *current_tab != tab) {
+            if (m_tabs.is_empty() || m_tabs[0] != *current_tab)
+                m_tabs.prepend(*current_tab);
+            m_tabs.insert(1, move(tab));
+        } else {
+            m_tabs.prepend(move(tab));
+        }
+    }
+
+    template<typename Predicate>
+    void remove_if(Predicate&& is_gone)
+    {
+        m_tabs.remove_all_matching(forward<Predicate>(is_gone));
+    }
+
+    Vector<Handle> const& tabs() const { return m_tabs; }
+
+private:
+    Vector<Handle> m_tabs;
 };
 
 }
