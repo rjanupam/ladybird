@@ -139,6 +139,8 @@ struct WebView::ProcessSnapshot {
 // What it takes to make a view, which the UI asks for when the user opens a tab.
 struct Hub::NewViewRequest {
     WebView::IsPrivate is_private;
+    // The container to open the view in, such as that of the view it was opened from. Ignored for a private view.
+    Optional<u32> container_id;
     double device_pixel_ratio;
     double maximum_frames_per_second;
     Optional<u64> display_id;
@@ -157,6 +159,12 @@ endpoint HubServer
     initialize() => (Hub::InitialState state)
     create_view(Hub::NewViewRequest request) => (u64 view_id, Hub::ViewState state)
     view_description(u64 view_id) => (Hub::ViewState state)
+
+    containers() => (Vector<Hub::ContainerDescription> containers)
+    create_container(String name, String color, String icon) => (Optional<u32> container_id)
+    update_container(u32 container_id, String name, String color, String icon) => (bool updated)
+    // NB: Refused while any view still shows the container.
+    remove_container(u32 container_id) => (bool removed)
     ui_did_start() =|
     add_web_ui_page(String host, String title) =|
     send_web_ui_message(u64 web_ui_id, String name, JsonValue data) =|

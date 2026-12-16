@@ -19,6 +19,7 @@
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/ContainerRegistry.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
@@ -210,6 +211,7 @@ void hub_create_view(Arguments::CreateView& arguments, void* reply)
     auto& request = arguments.request;
     auto* view = Application::the().create_view_for_new_tab({
         .is_private = request.is_private,
+        .container_id = request.container_id,
         .device_pixel_ratio = request.device_pixel_ratio,
         .maximum_frames_per_second = request.maximum_frames_per_second,
         .display_id = request.display_id,
@@ -235,6 +237,63 @@ void hub_view_description(View* view, void* reply)
     if (!view)
         return respond(reply, empty_view_state());
     return respond(reply, view->current_state());
+}
+
+static void send_containers_to_ui()
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::ContainersChanged>(ConnectionFromUI::containers());
+}
+
+void hub_containers(void* reply)
+{
+    return respond(reply, ConnectionFromUI::containers());
+}
+
+void hub_create_container(Arguments::CreateContainer& arguments, void* reply)
+{
+    auto& [name, color, icon] = arguments;
+    auto container = WebView::Application::the().create_container(name.to_byte_string(), color.to_byte_string(), icon.to_byte_string());
+    if (container.is_error()) {
+        warnln("Unable to create container '{}': {}", name, container.error());
+        return respond(reply, Optional<u32> {});
+    }
+    send_containers_to_ui();
+    return respond(reply, Optional<u32> { container.value().id.value });
+}
+
+bool hub_update_container(u32 container_id, Arguments::UpdateContainer& arguments)
+{
+    auto& [name, color, icon] = arguments;
+    auto& registry = WebView::Application::container_registry();
+    auto id = WebView::ContainerId { .value = container_id };
+    auto* container = registry.container(id);
+    if (!container)
+        return false;
+
+    auto name_bytes = name.to_byte_string();
+    if (container->name != name_bytes) {
+        if (auto result = registry.rename_container(id, move(name_bytes)); result.is_error()) {
+            warnln("Unable to rename container {}: {}", container_id, result.error());
+            return false;
+        }
+    }
+    if (auto result = registry.set_container_appearance(id, color.to_byte_string(), icon.to_byte_string()); result.is_error()) {
+        warnln("Unable to change the appearance of container {}: {}", container_id, result.error());
+        return false;
+    }
+    send_containers_to_ui();
+    return true;
+}
+
+bool hub_remove_container(u32 container_id)
+{
+    if (auto result = WebView::Application::the().remove_container({ .value = container_id }); result.is_error()) {
+        warnln("Unable to remove container {}: {}", container_id, result.error());
+        return false;
+    }
+    send_containers_to_ui();
+    return true;
 }
 
 void hub_add_web_ui_page(Arguments::AddWebUiPage& arguments)

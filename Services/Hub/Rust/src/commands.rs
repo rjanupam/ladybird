@@ -356,6 +356,31 @@ impl Handler for Rc<Service> {
         Ok(message.apply(view))
     }
 
+    fn containers(&mut self, message: messages::Containers) -> Result<messages::ContainersResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn create_container(
+        &mut self,
+        message: messages::CreateContainer,
+    ) -> Result<messages::CreateContainerResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn update_container(
+        &mut self,
+        message: messages::UpdateContainer,
+    ) -> Result<messages::UpdateContainerResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn remove_container(
+        &mut self,
+        message: messages::RemoveContainer,
+    ) -> Result<messages::RemoveContainerResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
     fn web_ui_consume_user_activation(
         &mut self,
         message: messages::WebUiConsumeUserActivation,
