@@ -1,0 +1,66 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/ByteString.h>
+#include <AK/Error.h>
+#include <AK/NonnullOwnPtr.h>
+#include <AK/Optional.h>
+#include <AK/Types.h>
+#include <AK/Vector.h>
+#include <LibWebView/BrowsingSession.h>
+#include <LibWebView/Export.h>
+
+namespace WebView {
+
+// Everything the profile keeps of a container but its data, which the container's own browsing session holds.
+struct Container {
+    ContainerId id;
+    ByteString name;
+
+    // NB: Firefox's names for its palette and its icons, so the settings page and, later, extensions that speak
+    // them agree on what a container looks like.
+    ByteString color;
+    ByteString icon;
+};
+
+// The containers the user made, kept in the profile so that they outlive a run. The registry only names them:
+// the caller closes a removed container's tabs and wipes its data before calling remove_container().
+// NB: Each change is saved before it takes effect, so a change that could not be saved is not made at all.
+class WEBVIEW_API ContainerRegistry {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    // NB: A file that cannot be read leaves the registry empty rather than failing, so a damaged file never keeps the
+    //     browser from starting. The IDs it had may then be handed out again, so the caller wipes whatever data is
+    //     left under a new container's ID before its session first opens.
+    static NonnullOwnPtr<ContainerRegistry> create(ByteString const& config_directory);
+
+    Vector<Container> const& containers() const { return m_containers; }
+    Container const* container(ContainerId) const;
+
+    // NB: A new container takes an ID no container had before, so a container removed and made again under the
+    // same name never shows up as the old one to anything that still holds the old ID.
+    ErrorOr<Container> create_container(ByteString name, ByteString color, ByteString icon);
+    ErrorOr<void> rename_container(ContainerId, ByteString name);
+    ErrorOr<void> set_container_appearance(ContainerId, ByteString color, ByteString icon);
+    ErrorOr<void> remove_container(ContainerId);
+
+private:
+    explicit ContainerRegistry(ByteString path);
+
+    ErrorOr<void> load();
+    ErrorOr<void> save(Vector<Container> const&, u32 next_id) const;
+    ErrorOr<void> commit(Vector<Container>, u32 next_id);
+    Optional<size_t> index_of(ContainerId) const;
+
+    ByteString m_path;
+    Vector<Container> m_containers;
+    u32 m_next_id { 1 };
+};
+
+}
