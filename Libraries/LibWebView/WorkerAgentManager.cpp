@@ -40,7 +40,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         .page_id = page_id,
         .token = request.owner_token,
     };
-    auto is_private = owner_client.is_private();
+    auto session_id = owner_client.session().id();
 
     // The owner names outside settings, which must be an environment it holds.
     // FIXME: The worker takes the rest of the outside settings, such as their top-level origin, policy container and
@@ -118,7 +118,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         m_shared_workers.remove(key);
     }
 
-    if (has_reached_worker_limit(is_private, *outside_settings))
+    if (has_reached_worker_limit(session_id, *outside_settings))
         return {};
 
     // 11.6. Otherwise, in parallel, run a worker given worker, urlRecord, outsideSettings, outsidePort,
@@ -191,7 +191,7 @@ void WorkerAgentManager::register_dedicated_worker(WebContentClient& owner_clien
     if (!outside_settings.has_value())
         return;
     DedicatedWorkerOwner owner {
-        .is_private = owner_client.is_private(),
+        .session_id = owner_client.session().id(),
         .process = owner_client,
         .request_server_site_bindings = owner_client.request_server_site_bindings(),
         .may_read_local_files = owner_client.may_read_local_files(),
@@ -206,7 +206,7 @@ void WorkerAgentManager::register_dedicated_worker(WebWorkerClient& owner_client
     if (!outside_settings.has_value() || !host)
         return;
     DedicatedWorkerOwner owner {
-        .is_private = owner_client.is_private(),
+        .session_id = owner_client.session_id(),
         .process = *host,
         .request_server_site_bindings = owner_client.request_server_site_bindings(),
         .may_read_local_files = owner_client.may_read_local_files(),
@@ -222,7 +222,7 @@ void WorkerAgentManager::register_dedicated_worker(DedicatedWorkerOwner const& o
         return;
     request.outside_settings.origin = outside_settings.origin();
 
-    if (has_reached_worker_limit(owner.is_private, outside_settings))
+    if (has_reached_worker_limit(owner.session_id, outside_settings))
         return;
 
     auto client_or_error = [&]() -> ErrorOr<NonnullRefPtr<WebWorkerClient>> {
@@ -249,19 +249,19 @@ bool WorkerAgentManager::page_environment_has_cross_site_ancestor(WebContentClie
 // NB: A top-level site may run only so many workers at once, wherever its documents and workers start them. An opaque
 //     top-level origin is a site of its own. A worker counts until its thread is gone, and one whose creator's browsing
 //     context has been discarded, leaving it no top-level origin, does not start.
-bool WorkerAgentManager::has_reached_worker_limit(IsPrivate is_private, CanonicalEnvironmentSettingsObject const& outside_settings) const
+bool WorkerAgentManager::has_reached_worker_limit(u64 session_id, CanonicalEnvironmentSettingsObject const& outside_settings) const
 {
-    return has_reached_worker_limit(is_private, outside_settings.top_level_origin());
+    return has_reached_worker_limit(session_id, outside_settings.top_level_origin());
 }
 
-bool WorkerAgentManager::has_reached_worker_limit(IsPrivate is_private, Optional<URL::Origin> const& top_level_origin) const
+bool WorkerAgentManager::has_reached_worker_limit(u64 session_id, Optional<URL::Origin> const& top_level_origin) const
 {
     if (!top_level_origin.has_value())
         return true;
     size_t worker_count_of_top_level_site = 0;
     for (auto const& client : m_clients) {
         auto const& worker_top_level_origin = client->top_level_origin();
-        if (client->is_private() == is_private && worker_top_level_origin.has_value() && worker_top_level_origin->is_same_site(*top_level_origin))
+        if (client->session_id() == session_id && worker_top_level_origin.has_value() && worker_top_level_origin->is_same_site(*top_level_origin))
             ++worker_count_of_top_level_site;
     }
     return worker_count_of_top_level_site >= Web::HTML::maximum_worker_count;
@@ -390,7 +390,7 @@ bool WorkerAgentManager::runs_alone_in_its_host(WebWorkerClient const& client) c
 
 ErrorOr<WorkerAgentManager::ServiceWorkerAgent> WorkerAgentManager::start_service_worker_agent(BrowsingSession& session, URL::Origin origin, Optional<URL::Origin> top_level_origin, bool has_cross_site_ancestor)
 {
-    if (has_reached_worker_limit(session.is_private(), top_level_origin))
+    if (has_reached_worker_limit(session.id(), top_level_origin))
         return Error::from_string_literal("The top-level site runs too many workers");
 
     auto agent_id = ++m_next_agent_id;
@@ -585,7 +585,7 @@ void WorkerAgentManager::remove_private_workers_without_owners()
 // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-broadcastchannel-postmessage
 // NB: The processes holding the destinations of step 6 are those hosting an environment whose storage key is
 //     sourceStorageKey. Each finds the destinations among its own BroadcastChannel objects.
-void WorkerAgentManager::post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage posted_message, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, IsPrivate is_private)
+void WorkerAgentManager::post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage posted_message, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, u64 session_id)
 {
     // 4. Let sourceOrigin be this's relevant settings object's origin.
     // 5. Let sourceStorageKey be the result of running obtain a storage key for non-storage purposes with this's relevant
@@ -601,7 +601,7 @@ void WorkerAgentManager::post_broadcast_channel_message(Web::HTML::PostedBroadca
     };
 
     WebContentClient::for_each_client([&](auto& client) {
-        if (&client == &source_connection || client.is_private() != is_private)
+        if (&client == &source_connection || client.session().id() != session_id)
             return IterationDecision::Continue;
         if (client.hosts_an_environment_with_storage_key(source_storage_key))
             client.async_broadcast_channel_message(message);
@@ -609,7 +609,7 @@ void WorkerAgentManager::post_broadcast_channel_message(Web::HTML::PostedBroadca
     });
 
     for_each_client_with_inside_settings([&](WebWorkerClient& client, CanonicalWorkerEnvironmentSettingsObject const& inside_settings) {
-        if (&client != &source_connection && client.is_private() == is_private && obtain_a_storage_key_for_non_storage_purposes(inside_settings) == source_storage_key)
+        if (&client != &source_connection && client.session_id() == session_id && obtain_a_storage_key_for_non_storage_purposes(inside_settings) == source_storage_key)
             client.async_broadcast_channel_message(message);
         return IterationDecision::Continue;
     });

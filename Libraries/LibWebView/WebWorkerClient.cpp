@@ -29,6 +29,7 @@ namespace WebView {
 WebWorkerClient::WebWorkerClient(NonnullOwnPtr<IPC::Transport> transport, BrowsingSession& session, Web::HTML::WorkerAgentId agent_id, Web::HTML::AgentType agent_type)
     : IPC::ConnectionToServer<WebWorkerClientEndpoint, WebWorkerServerEndpoint>(*this, move(transport))
     , m_is_private(session.is_private())
+    , m_session_id(session.id())
     , m_session(session.make_weak_ptr())
     , m_request_server_site_bindings([this](RequestServerClientConnection& connection, Optional<Utf16String> const& top_level_site) {
         async_connect_to_request_server(move(connection.handle), connection.client_id, top_level_site);
@@ -379,7 +380,7 @@ Messages::WebWorkerClient::RequestCompositorConnectionResponse WebWorkerClient::
 void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message)
 {
     if (auto settings = hosted_environment(message.environment_id); settings.has_value())
-        WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, *this, m_is_private);
+        WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, *this, m_session_id);
 }
 
 void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request)

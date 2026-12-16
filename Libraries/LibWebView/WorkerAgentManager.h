@@ -88,7 +88,8 @@ public:
 
     // The agent behind the source connection has delivered the message to its own channels. Every other agent gets it
     // over its own connection, wherever it runs.
-    void post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, IsPrivate);
+    // NB: A message reaches only the session it was posted in, so that no container hears another's channels.
+    void post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage, CanonicalEnvironmentSettingsObject const& source_settings, IPC::ConnectionBase const& source_connection, u64 session_id);
     void for_each_request_server_site_bindings(Function<IterationDecision(RequestServerSiteBindings&)> const&);
     WebContentClient* host_of_request_server_client(int client_id) const;
     ErrorOr<void> simulate_request_server_connection_loss_for_testing(WebContentClient&, Web::PageId page_id);
@@ -123,7 +124,7 @@ private:
     };
 
     struct DedicatedWorkerOwner {
-        IsPrivate is_private { IsPrivate::No };
+        u64 session_id { 0 };
         WebContentClient& process;
         RequestServerSiteBindings const& request_server_site_bindings;
         bool may_read_local_files { false };
@@ -133,8 +134,8 @@ private:
 
     static bool owner_process_may_host_shared_worker(Owner const&, CanonicalEnvironmentSettingsObject const& outside_settings);
     static bool page_environment_has_cross_site_ancestor(WebContentClient&, Web::PageId, CanonicalEnvironmentSettingsObject const&);
-    bool has_reached_worker_limit(IsPrivate, CanonicalEnvironmentSettingsObject const& outside_settings) const;
-    bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
+    bool has_reached_worker_limit(u64 session_id, CanonicalEnvironmentSettingsObject const& outside_settings) const;
+    bool has_reached_worker_limit(u64 session_id, Optional<URL::Origin> const& top_level_origin) const;
     ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(NonnullOwnPtr<IPC::Transport>, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
     static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, CanonicalEnvironmentSettingsObject const& outside_settings, bool has_cross_site_ancestor, bool owner_may_read_local_files, bool has_process_to_itself);
 
