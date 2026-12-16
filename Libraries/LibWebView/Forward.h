@@ -38,6 +38,7 @@ class CanonicalWindow;
 class CaptureAuthorizer;
 class CompositorClient;
 class CompositorPresentationClient;
+class ContainerRegistry;
 class CookieJar;
 class DefaultBrowser;
 class DownloadStore;
