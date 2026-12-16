@@ -4382,7 +4382,7 @@ void ViewImplementation::handle_resize()
 ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibility_state, Optional<CanonicalTraversable&> traversable)
 {
     if (!traversable.has_value()) {
-        auto page = TRY(Application::the().open_page_for_new_tab(m_is_private));
+        auto page = TRY(Application::the().open_page_for_new_tab(*m_session));
         traversable = page->traversable();
     }
     display_traversable(*traversable, system_visibility_state);
