@@ -18,6 +18,9 @@ public:
 
     struct InitialState {
         WebView::IsPrivate is_private { WebView::IsPrivate::No };
+        // The session to join, such as that of the view this one was opened from. Without one, the view joins the
+        // session that is_private picks.
+        RefPtr<WebView::BrowsingSession> session {};
         double device_pixel_ratio { 1.0 };
         double maximum_frames_per_second { 60.0 };
         Optional<u64> display_id;
