@@ -40,6 +40,8 @@ struct ClosedSessionTab {
     URL::URL active_url;
     Optional<WebView::SessionHistorySnapshot> history;
     bool pinned { false };
+    // The container the tab is in, if any. A tab stays in the one it was opened in.
+    Optional<u32> container_id {};
     // The tab's saved row, which stays in the database until a tab opened from it takes it over.
     Optional<SessionTabId> tab_id;
     size_t current_used_step_index { 0 };
@@ -89,6 +91,8 @@ struct RestoredSessionTab {
     SessionTabId tab_id { 0 };
     URL::URL url;
     bool pinned { false };
+    // The container the tab is in, if any. A tab stays in the one it was opened in.
+    Optional<u32> container_id {};
 };
 
 // A window that startup recovery kept open for the frontend to show, with its tabs in order.
@@ -119,6 +123,7 @@ public:
         SessionTabId tab_id { 0 };
         URL::URL active_url;
         size_t current_used_step_index { 0 };
+        Optional<u32> container_id {};
     };
 
     struct TabOpened {
@@ -126,6 +131,7 @@ public:
         URL::URL initial_url;
         Optional<i64> insertion_index;
         IsActive is_active { IsActive::No };
+        Optional<u32> container_id {};
     };
 
     struct TabStateUpdate {
@@ -299,6 +305,8 @@ private:
         Optional<WebView::SessionHistorySnapshot> history;
         bool dirty { false };
         bool pinned { false };
+        // The container the tab is in, if any. A tab stays in the one it was opened in.
+        Optional<u32> container_id {};
     };
 
     struct OpenWindow {
@@ -316,6 +324,8 @@ private:
         // Transient mode captures the snapshot at demotion; persisted mode loads it on reopen.
         Optional<WebView::SessionHistorySnapshot> history;
         bool pinned { false };
+        // The container the tab is in, if any. A tab stays in the one it was opened in.
+        Optional<u32> container_id {};
     };
 
     struct ClosedUnit {
@@ -346,6 +356,8 @@ private:
         SnapshotDisposition snapshot_disposition { SnapshotDisposition::Preserve };
         WebView::SessionHistorySnapshot const* snapshot { nullptr };
         bool pinned { false };
+        // The container the tab is in, if any. A tab stays in the one it was opened in.
+        Optional<u32> container_id {};
     };
 
     // Always the complete live-plus-pending order, so persisted units stay contiguous while failed
@@ -422,6 +434,8 @@ private:
         URL::URL url;
         size_t current_used_step_index { 0 };
         bool pinned { false };
+        // The container the tab is in, if any. A tab stays in the one it was opened in.
+        Optional<u32> container_id {};
     };
 
     struct RecoveredWindow {
