@@ -16,6 +16,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/ExtensionShortcut.h>
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
@@ -85,6 +86,9 @@ QMenuBar* Application::create_application_menu_bar(ForBrowserWindow for_browser_
 
     auto* file_menu = menu_bar->addMenu("&File");
     file_menu->addAction(m_new_tab_action);
+    file_menu->addMenu(create_containers_menu("New &Container Tab", menu_bar, IncludeNoContainer::No, [this](Optional<u32> container_id) {
+        open_new_container_tab(container_id);
+    }));
     file_menu->addAction(m_new_window_action);
     file_menu->addAction(m_new_private_window_action);
     file_menu->addAction(m_reopen_recently_closed_tab_action);

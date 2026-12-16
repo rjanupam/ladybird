@@ -32,6 +32,8 @@ add_library(ladybird_impl STATIC
     CardDialog.cpp
     ChromeStyle.cpp
     CompositorLayersWindow.cpp
+    ContainersDialog.cpp
+    Containers.cpp
     ContextMenus.cpp
     CrashReportReviewWidget.cpp
     DevToolsBanner.cpp

@@ -11,6 +11,7 @@
 #include <LibWebView/Settings.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
@@ -70,6 +71,14 @@ static Function<void()> do_navigation_action(u64 view_id, u64 context_menu_id, C
     };
 }
 
+static Function<void(Optional<u32>)> on_container_of_view(u64 view_id, URL::URL url)
+{
+    return [view_id, url = move(url)](Optional<u32> container_id) {
+        if (auto* view = RemoteView::find(view_id))
+            Application::the().open_url_in_new_container_tab(*view, url, container_id);
+    };
+}
+
 static void add_link_actions(QMenu& menu, RemoteView& view, ContextMenuRequest const& request)
 {
     auto view_id = view.view_id();
@@ -87,8 +96,11 @@ static void add_link_actions(QMenu& menu, RemoteView& view, ContextMenuRequest c
     }();
 
     add_menu_action(menu, "Open Link in New Tab"sv, do_navigation_action(view_id, request.id, ContextMenuNavigationTarget::Link, ContextMenuNavigationAction::OpenInNewTab));
-    if (view.is_private() == WebView::IsPrivate::No)
+    if (view.is_private() == WebView::IsPrivate::No) {
+        // NB: Unlike the link's own new tab, which stays in the page's container, this opens it in the one the user picks.
+        menu.addMenu(create_containers_menu("Open Link in New Co&ntainer Tab", &menu, IncludeNoContainer::Yes, on_container_of_view(view_id, url)));
         add_menu_action(menu, "Open Link in New Window"sv, do_navigation_action(view_id, request.id, ContextMenuNavigationTarget::Link, ContextMenuNavigationAction::OpenInNewWindow));
+    }
     if (Application::the().supports_private_browsing_windows())
         add_menu_action(menu, "Open Link in Private Window"sv, do_navigation_action(view_id, request.id, ContextMenuNavigationTarget::Link, ContextMenuNavigationAction::OpenInPrivateWindow));
     menu.addSeparator();

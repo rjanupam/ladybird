@@ -129,7 +129,7 @@ private:
     virtual void spell_checker_suggest(i64 document_tag, Utf16String text, u32 caret_offset, IPC::Reply<Optional<Web::WritingSuggestion>> reply) override;
     virtual void spell_checker_find_text_replacement(i64 document_tag, Utf16String text, IPC::Reply<Optional<Web::TextReplacement>> reply) override;
     virtual void app_focus_view_from_notification(u64 view_id) override;
-    virtual void app_open_url_in_new_tab_from_notification(URL::URL url, Optional<u64> view_id, WebView::IsPrivate is_private) override;
+    virtual void app_open_url_in_new_tab_from_notification(URL::URL url, Optional<u64> view_id, WebView::IsPrivate is_private, Optional<u32> container_id) override;
     virtual void external_url_resolve_handler(URL::URL url, IPC::Reply<Optional<u64>, String, bool> reply) override;
     virtual void external_url_launch(u64 handler_id, URL::URL url, IPC::Reply<bool> reply) override;
     virtual void external_url_release_handler(u64 handler_id) override;
