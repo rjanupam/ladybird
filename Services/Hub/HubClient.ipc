@@ -376,6 +376,8 @@ struct Hub::ViewState {
     Optional<URL::Origin> permission_origin;
     Vector<WebView::SitePermissionRow> site_permission_rows;
     bool has_trusted_certificate_exception;
+    // The container whose session the view is in, if any.
+    Optional<u32> container_id;
 }
 
 // What the Hub tells the UI.

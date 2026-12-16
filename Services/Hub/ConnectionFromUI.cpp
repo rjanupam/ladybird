@@ -803,18 +803,34 @@ Messages::HubServer::InitializeResponse ConnectionFromUI::initialize()
 
 Messages::HubServer::CreateViewResponse ConnectionFromUI::create_view(Hub::NewViewRequest request)
 {
-    auto* view = Application::the().create_view_for_new_tab({
-        .is_private = request.is_private,
-        .device_pixel_ratio = request.device_pixel_ratio,
-        .maximum_frames_per_second = request.maximum_frames_per_second,
-        .display_id = request.display_id,
-        .high_dynamic_range_headroom = request.high_dynamic_range_headroom,
-        .system_theme = move(request.system_theme),
-        .screen_rects = move(request.screen_rects),
-        .owner_view_id = request.owner_view_id,
-        .websites_prefer_dark = request.websites_prefer_dark,
-        .is_tab = request.is_tab,
-    });
+    View* view = nullptr;
+    RefPtr<WebView::BrowsingSession> session;
+    auto opens_in_container = request.container_id.has_value() && request.is_private == WebView::IsPrivate::No;
+    if (opens_in_container) {
+        auto container_session = WebView::Application::session_for_container({ .value = *request.container_id });
+        if (container_session.is_error())
+            warnln("Unable to open container {} for a new view: {}", *request.container_id, container_session.error());
+        else
+            session = container_session.release_value();
+    }
+
+    // NB: A view whose container could not be opened fails like one whose page could not, rather than opening in
+    //     another session where the user would not expect it.
+    if (!opens_in_container || session) {
+        view = Application::the().create_view_for_new_tab({
+            .is_private = request.is_private,
+            .session = move(session),
+            .device_pixel_ratio = request.device_pixel_ratio,
+            .maximum_frames_per_second = request.maximum_frames_per_second,
+            .display_id = request.display_id,
+            .high_dynamic_range_headroom = request.high_dynamic_range_headroom,
+            .system_theme = move(request.system_theme),
+            .screen_rects = move(request.screen_rects),
+            .owner_view_id = request.owner_view_id,
+            .websites_prefer_dark = request.websites_prefer_dark,
+            .is_tab = request.is_tab,
+        });
+    }
     if (!view) {
         Hub::ViewState state {};
         // IPC can't carry an empty URL.

@@ -816,6 +816,8 @@ ViewState View::current_state() const
     state.can_navigate_back = can_navigate_back();
     state.can_navigate_forward = can_navigate_forward();
     state.is_node_picker_active = is_node_picker_active();
+    if (auto container_id = session().container_id(); container_id.has_value())
+        state.container_id = container_id->value;
     if (has_traversable()) {
         auto& translation = const_cast<View&>(*this).page_translation();
         state.is_translated = translation.is_translated();
