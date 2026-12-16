@@ -229,6 +229,9 @@ ViewImplementation::~ViewImplementation()
 
     if (m_top_level_traversable)
         CanonicalTraversable::remove_from_user_agent_top_level_traversable_set(*m_top_level_traversable);
+
+    if (session().kind() == SessionKind::Container)
+        Application::the().did_close_view_of_container({}, session());
 }
 
 pid_t ViewImplementation::web_content_pid() const
