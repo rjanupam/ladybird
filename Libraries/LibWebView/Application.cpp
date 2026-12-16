@@ -2057,7 +2057,7 @@ NonnullRefPtr<BrowsingSession> Application::session_for_new_view(IsPrivate is_pr
     if (auto session = the().m_private_session.strong_ref())
         return *session;
 
-    auto session = BrowsingSession::create(IsPrivate::Yes);
+    auto session = BrowsingSession::create(SessionKind::Private);
     // NB: Only the extensions that run in private windows hear of these, see ExtensionCookies. A session that a reset
     //     replaced keeps its views until they are gone, and its cookies are none of the current private session.
     session->cookie_jar->set_on_cookie_change([jar = session->cookie_jar.ptr()](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
@@ -2887,7 +2887,7 @@ static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange con
 
 ErrorOr<void> Application::launch_services()
 {
-    m_default_session = BrowsingSession::create(IsPrivate::No);
+    m_default_session = BrowsingSession::create(SessionKind::Default);
     StorageAreaRegistry::the().on_change_for_devtools = [this](StorageJar& jar, WebView::StorageChange const& change) {
         // Only an attached DevTools has anyone to tell, and the lookup below isn't free on a page's write path.
         if (m_devtools)

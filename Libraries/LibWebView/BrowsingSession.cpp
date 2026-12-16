@@ -25,17 +25,20 @@ namespace WebView {
 
 static u64 s_next_id { 1 };
 
-BrowsingSession::BrowsingSession(IsPrivate is_private)
+BrowsingSession::BrowsingSession(SessionKind kind, Optional<ContainerId> container_id)
     : service_worker_registry(make<ServiceWorkerRegistry>(*this))
     , m_id(s_next_id++)
-    , m_is_private(is_private)
+    , m_kind(kind)
+    , m_container_id(container_id)
 {
+    VERIFY((kind == SessionKind::Container) == container_id.has_value());
+    VERIFY(!container_id.has_value() || container_id->value != 0);
 }
 
 BrowsingSession::~BrowsingSession()
 {
     // A session that a reset replaced outlives it until its views are gone, and the overrides by then are the new one's.
-    if (m_is_private == IsPrivate::Yes && Application::is_initialized()) {
+    if (m_kind == SessionKind::Private && Application::is_initialized()) {
         if (!Application::the().another_private_session_is_current(*this))
             Application::settings().forget_private_host_settings();
         ExtensionDownloads::private_session_did_end(m_id);
@@ -45,11 +48,11 @@ BrowsingSession::~BrowsingSession()
     IndexedDBRegistry::the().remove_session(m_id);
 }
 
-NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
+NonnullRefPtr<BrowsingSession> BrowsingSession::create(SessionKind kind, Optional<ContainerId> container_id)
 {
-    auto session = adopt_ref(*new BrowsingSession(is_private));
+    auto session = adopt_ref(*new BrowsingSession(kind, container_id));
 
-    if (is_private == IsPrivate::Yes) {
+    if (kind == SessionKind::Private) {
         session->cookie_jar = CookieJar::create(IsPrivate::Yes);
         session->storage_jar = StorageJar::create();
         session->blob_url_store = make<BlobURLStore>();
