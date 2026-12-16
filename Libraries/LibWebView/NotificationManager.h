@@ -70,9 +70,11 @@ private:
         URL::URL origin_url;
         WeakPtr<CanonicalTraversable> traversable;
         Utf16String tag;
-        // Tag replacement and the per-origin cap never reach across sessions, so a private window's notification
-        // can't close a normal window's and the other way around.
+        // Whether a click opens the site in a private window once the page is gone.
         IsPrivate is_private { IsPrivate::No };
+        // Tag replacement and the per-origin cap never reach across sessions, so neither a private window's notification
+        // nor a container's can close one of another session, and the other way around.
+        u64 session_id { 0 };
     };
 
     NotificationManager() = default;
