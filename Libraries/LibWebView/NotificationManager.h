@@ -72,6 +72,8 @@ private:
         Utf16String tag;
         // Whether a click opens the site in a private window once the page is gone.
         IsPrivate is_private { IsPrivate::No };
+        // The container that such a click opens the site in, if the page was in one.
+        Optional<ContainerId> container_id;
         // Tag replacement and the per-origin cap never reach across sessions, so neither a private window's notification
         // nor a container's can close one of another session, and the other way around.
         u64 session_id { 0 };

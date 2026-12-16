@@ -15,6 +15,7 @@
 #include <LibWebView/NotificationBackend.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/Containers.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/ExtensionSidePanel.h>
@@ -69,6 +70,11 @@ void HubConnection::die()
 
     // The UI has nothing left to show without the Hub.
     Core::Process::terminate_immediately(1);
+}
+
+void HubConnection::containers_changed(Vector<Hub::ContainerDescription> containers)
+{
+    Containers::the().did_change(move(containers));
 }
 
 void HubConnection::crash_reports_changed()
@@ -983,9 +989,9 @@ void HubConnection::app_focus_view_from_notification(u64 view_id)
     Application::the().focus_view_from_notification(view_id);
 }
 
-void HubConnection::app_open_url_in_new_tab_from_notification(URL::URL url, Optional<u64> view_id, WebView::IsPrivate is_private)
+void HubConnection::app_open_url_in_new_tab_from_notification(URL::URL url, Optional<u64> view_id, WebView::IsPrivate is_private, Optional<u32> container_id)
 {
-    Application::the().open_url_in_new_tab_from_notification(url, view_id, is_private);
+    Application::the().open_url_in_new_tab_from_notification(url, view_id, is_private, container_id);
 }
 
 void HubConnection::external_url_resolve_handler(u64 request_id, URL::URL url)

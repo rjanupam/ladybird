@@ -24,6 +24,8 @@
 #include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/Containers.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
@@ -138,10 +140,11 @@ public:
     Function<void()> on_reset;
 };
 
-Tab::Tab(BrowserWindow* window, Optional<u64> hub_view_id)
+Tab::Tab(BrowserWindow* window, Optional<u64> hub_view_id, Optional<u32> container_id)
     : QWidget(window)
     , WebView::SettingsObserver(Application::settings())
     , m_window(window)
+    , m_container_id(Containers::if_not_removed(container_id))
 {
     create_tab_shell();
     initialize(hub_view_id);
@@ -159,6 +162,19 @@ Tab::Tab(BrowserWindow* window, DeferredTab deferred_tab)
     create_tab_shell();
 }
 
+Optional<u32> Tab::container_id() const
+{
+    if (m_view)
+        return m_view->container_id();
+    return m_container_id;
+}
+
+void Tab::set_container_id(Optional<u32> container_id)
+{
+    VERIFY(!m_view);
+    m_container_id = Containers::if_not_removed(container_id);
+}
+
 void Tab::create_tab_shell()
 {
     auto* tab_layout = new QBoxLayout(QBoxLayout::Direction::TopToBottom, this);
@@ -174,6 +190,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     auto view_initial_state = WebContentViewInitialState {
         .is_private = m_window->is_private(),
+        .container_id = m_container_id,
         .maximum_frames_per_second = m_window->refresh_rate(),
         .display_id = m_window->display_id(),
         .high_dynamic_range_headroom = m_window->high_dynamic_range_headroom(),
@@ -600,6 +617,13 @@ void Tab::create_tab_context_menu()
     m_context_menu->addSeparator();
     m_context_menu->addAction(reload_tab_action);
     m_context_menu->addAction(duplicate_tab_action);
+    // NB: A tab can't move between containers, as its pages' data stays in the one they were loaded in, so it opens again
+    //     in the other. A private window has no containers.
+    if (m_window->is_private() == WebView::IsPrivate::No) {
+        m_context_menu->addMenu(create_containers_menu("Reopen in Co&ntainer", this, IncludeNoContainer::Yes, [this](Optional<u32> container_id) {
+            m_window->new_tab_from_url(url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this), container_id);
+        }));
+    }
     m_context_menu->addAction(m_pin_tab_action);
     m_context_menu->addAction(mute_tab_action);
     m_context_menu->addAction(unload_tab_action);

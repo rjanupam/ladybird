@@ -68,6 +68,8 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/CompositorLayersWindow.h>
+#include <UI/Qt/Containers.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/DownloadsPage.h>
 #include <UI/Qt/EventLoopImplementationQt.h>
 #include <UI/Qt/ExtensionWindow.h>
@@ -884,6 +886,8 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     QObject::connect(&SystemAppearance::the(), &SystemAppearance::interface_font_changed, send_ui_info);
     // The Hub may have started with what we told it before a change that came in the meantime.
     send_ui_info();
+    // NB: From here on, the Hub tells us whenever the containers change.
+    Containers::the().refresh();
     s_browser_has_started = true;
     return {};
 }
@@ -1355,9 +1359,9 @@ Optional<String> Application::system_font_family() const
 #endif
 }
 
-BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Function<void(BrowserWindow&)> const& arrange)
+BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Function<void(BrowserWindow&)> const& arrange, Optional<u32> container_id)
 {
-    auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id);
+    auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id, {}, container_id);
     // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
     auto batch = window->batch_reports_to_hub();
 
@@ -1762,6 +1766,24 @@ void Application::open_new_tab()
     }
 
     m_active_window->open_new_tab();
+}
+
+void Application::open_new_container_tab(Optional<u32> container_id)
+{
+    if (!m_active_window) {
+        new_window({ Application::settings().new_tab_page_url() }, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::Yes, {}, {}, container_id);
+        return;
+    }
+    m_active_window->open_new_tab(BrowserWindow::TabLocation::end(), container_id);
+}
+
+void Application::show_containers_dialog(QWidget* parent)
+{
+    if (!m_containers_dialog)
+        m_containers_dialog = new ContainersDialog(parent ? parent->window() : nullptr);
+    m_containers_dialog->show();
+    m_containers_dialog->raise();
+    m_containers_dialog->activateWindow();
 }
 
 BrowserWindow& Application::open_new_window(WebView::IsPrivate is_private)
@@ -2395,6 +2417,14 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
     });
 }
 
+void Application::open_url_in_new_container_tab(RemoteView const& source_view, URL::URL const& url, Optional<u32> container_id)
+{
+    auto* window = window_for_view(source_view);
+    if (!window || window->is_private() == WebView::IsPrivate::Yes)
+        return;
+    window->new_tab_from_url(url, Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::after_current_tab(), container_id);
+}
+
 OwnPtr<WebView::MediaSessionPlatformBackend> Application::create_media_session_platform_backend()
 {
     OwnPtr<WebView::MediaSessionPlatformBackend> backend;
@@ -2448,7 +2478,7 @@ void Application::focus_view_from_notification(u64 view_id)
         view->on_activate_tab_and_window();
 }
 
-void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Optional<u64> view_id, WebView::IsPrivate is_private)
+void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Optional<u64> view_id, WebView::IsPrivate is_private, Optional<u32> container_id)
 {
     BrowserWindow* window = nullptr;
     if (view_id.has_value()) {
@@ -2470,10 +2500,10 @@ void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Opt
         }
     }
     if (!window) {
-        new_window({ url }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private);
+        new_window({ url }, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, {}, {}, container_id);
         return;
     }
-    window->new_tab_from_url(url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+    window->new_tab_from_url(url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end(), container_id);
     window->bring_to_front();
 }
 
@@ -2584,15 +2614,25 @@ void Application::open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id
         new_window({}, configuration_for_new_window(), BrowserWindow::IsPopupWindow::No, is_private, view_id);
 }
 
+// NB: What a page opens in a new tab stays in the page's container.
+static Optional<u32> container_of_view(Optional<u64> view_id)
+{
+    if (!view_id.has_value())
+        return {};
+    if (auto* view = RemoteView::find(*view_id))
+        return view->container_id();
+    return {};
+}
+
 void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) const
 {
     auto* window = window_for_new_tab(source_view_id, is_private);
     if (!window) {
-        const_cast<Application&>(*this).new_window({ url }, {}, BrowserWindow::IsPopupWindow::No, is_private);
+        const_cast<Application&>(*this).new_window({ url }, {}, BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, {}, {}, container_of_view(source_view_id));
         return;
     }
 
-    window->new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_current_tab());
+    window->new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_current_tab(), container_of_view(source_view_id));
 }
 
 void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
@@ -2630,7 +2670,7 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
     auto* window = window_for_new_tab(source_view_id, is_private);
     if (!window) {
         auto url = navigation.url;
-        const_cast<Application&>(*this).new_window({ move(url) }, {}, BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
+        const_cast<Application&>(*this).new_window({ move(url) }, {}, BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation), {}, container_of_view(source_view_id));
         return;
     }
 
@@ -2638,11 +2678,11 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
     //     document, and a session restore or a duplicated tab could not repeat a POST.
     auto can_wait_to_load = navigation.url.scheme().is_one_of("http"sv, "https"sv) && navigation.document_resource.has<Empty>();
     if (activate_tab == Web::HTML::ActivateTab::No && can_wait_to_load) {
-        background_tab_loader().enqueue(window->create_deferred_tab(move(navigation), BrowserWindow::TabLocation::after_current_tab()));
+        background_tab_loader().enqueue(window->create_deferred_tab(move(navigation), BrowserWindow::TabLocation::after_current_tab(), container_of_view(source_view_id)));
         return;
     }
 
-    auto& tab = window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_current_tab());
+    auto& tab = window->create_new_tab(activate_tab, BrowserWindow::TabLocation::after_current_tab(), {}, container_of_view(source_view_id));
     tab.view().load(move(navigation));
 }
 

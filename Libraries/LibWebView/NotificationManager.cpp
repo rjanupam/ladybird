@@ -72,6 +72,7 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
         .traversable = page.traversable().make_weak_ptr<CanonicalTraversable>(),
         .tag = data.tag,
         .is_private = page.view().session().is_private(),
+        .container_id = page.view().session().container_id(),
         .session_id = page.view().session().id(),
     };
 
@@ -263,8 +264,9 @@ void NotificationManager::backend_did_click(u64 id)
     auto page_id = record.page_id;
     auto traversable = record.traversable;
     auto is_private = record.is_private;
+    auto container_id = record.container_id;
     m_records.remove(*index);
-    Application::the().open_url_in_new_tab_from_notification(origin_url, page_id, traversable.ptr(), is_private);
+    Application::the().open_url_in_new_tab_from_notification(origin_url, page_id, traversable.ptr(), is_private, container_id);
 }
 
 void NotificationManager::backend_did_close(u64 id, NotificationBackend::ByUser by_user)

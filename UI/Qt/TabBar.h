@@ -387,6 +387,8 @@ public:
     void update_cpu_painting_bar();
 
     void set_new_tab_action(QAction* action);
+    // A menu that right-clicking the new tab button opens, such as of the containers to open a new tab in.
+    void set_new_tab_button_menu(QMenu*);
     void set_window_controls_visible(bool);
     void window_control_buttons_changed();
     void update_window_button_icons();
