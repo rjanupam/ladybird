@@ -11,6 +11,7 @@
 #include <LibWebView/Settings.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
@@ -72,11 +73,21 @@ static void add_open_in_new_tab_action(QMenu& menu, u64 view_id, StringView text
     }));
 }
 
+static Function<void(Optional<u32>)> on_container_of_view(u64 view_id, URL::URL url)
+{
+    return [view_id, url = move(url)](Optional<u32> container_id) {
+        if (auto* view = RemoteView::find(view_id))
+            Application::the().open_url_in_new_container_tab(*view, url, container_id);
+    };
+}
+
 static void add_open_url_actions(QMenu& menu, RemoteView& view, URL::URL const& url, Optional<Web::HTML::PreparedNavigationDescriptor> const& navigation)
 {
     auto view_id = view.view_id();
     add_open_in_new_tab_action(menu, view_id, "Open Link in New Tab"sv, url, navigation);
     if (view.is_private() == WebView::IsPrivate::No) {
+        // NB: Unlike the link's own new tab, which stays in the page's container, this opens it in the one the user picks.
+        menu.addMenu(create_containers_menu("Open Link in New Co&ntainer Tab", &menu, IncludeNoContainer::Yes, on_container_of_view(view_id, url)));
         add_menu_action(menu, "Open Link in New Window"sv, on_view(view_id, [url, navigation](RemoteView& view) {
             if (navigation.has_value())
                 view.open_navigation_in_new_window(*navigation, WebView::IsPrivate::No);

@@ -88,7 +88,7 @@ class Tab final
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    Tab(BrowserWindow* window, Optional<u64> hub_view_id = {});
+    Tab(BrowserWindow* window, Optional<u64> hub_view_id = {}, Optional<u32> container_id = {});
     Tab(BrowserWindow* window, DeferredTab);
     virtual ~Tab() override;
 
@@ -185,6 +185,11 @@ public:
     void did_replace_tab(Tab const& old_tab, Tab& new_tab);
 
     bool is_pinned() const { return m_is_pinned; }
+
+    // The container the tab is in. A loaded tab is in its view's, which is the one the Hub opened the view in.
+    Optional<u32> container_id() const;
+    // NB: For a tab that waits to load, whose view opens in this container once it does.
+    void set_container_id(Optional<u32>);
     // BrowserWindow pins and unpins tabs, since it keeps each window's pinned tabs at the start of its strip.
     void set_pinned(bool);
 
@@ -323,6 +328,7 @@ private:
     bool m_is_pinned { false };
 
     Optional<SessionTabId> m_session_tab_id;
+    Optional<u32> m_container_id;
     Optional<DeferredTab> m_deferred_tab;
 };
 

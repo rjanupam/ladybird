@@ -46,8 +46,10 @@ class WebUIPages;
 class BackgroundTabLoader;
 class Bookmarks;
 class CompositorLayersWindow;
+class ContainersDialog;
 class ExtensionWindow;
 class ProcessManagerWindow;
+class RemoteView;
 class SoftwareUpdater;
 class WebContentView;
 
@@ -130,7 +132,7 @@ public:
     Function<void(URL::URL)> on_open_file;
 
     // A page's initial navigation, when there is one, starts in place of the first initial URL.
-    BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {}, Function<void(BrowserWindow&)> const& arrange = {});
+    BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {}, Function<void(BrowserWindow&)> const& arrange = {}, Optional<u32> container_id = {});
     WindowConfiguration configuration_for_new_window() const;
     void open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate, Web::HTML::ActivateTab);
     static HubWindow* window_with_hub_key(u64 key);
@@ -146,6 +148,10 @@ public:
     SessionLaunchPolicy launch_restore_policy() const;
 
     void open_new_tab();
+    void open_new_container_tab(Optional<u32> container_id);
+    // NB: Only from a normal window, as a private one has no containers.
+    void open_url_in_new_container_tab(RemoteView const& source_view, URL::URL const& url, Optional<u32> container_id);
+    void show_containers_dialog(QWidget* parent);
     BrowserWindow& open_new_window(WebView::IsPrivate);
     enum class ReopenClosedWindow {
         InNewWindow,
@@ -302,7 +308,7 @@ private:
     OwnPtr<WebView::MediaSessionPlatformBackend> create_media_session_platform_backend();
     WebView::MediaSessionPlatformBackend* media_session_platform_backend();
     void focus_view_from_notification(u64 view_id);
-    void open_url_in_new_tab_from_notification(URL::URL const&, Optional<u64> view_id, WebView::IsPrivate);
+    void open_url_in_new_tab_from_notification(URL::URL const&, Optional<u64> view_id, WebView::IsPrivate, Optional<u32> container_id);
 
     bool supports_picture_in_picture() const { return true; }
     void open_picture_in_picture_window(u64 view_id, u64 owner_view_id, Gfx::IntSize video_size);
@@ -515,6 +521,7 @@ private:
     u64 m_next_external_url_handler_id { 1 };
     BrowserWindow* m_active_window { nullptr };
     OwnPtr<ProcessManagerWindow> m_process_manager_window;
+    QPointer<ContainersDialog> m_containers_dialog;
     OwnPtr<CompositorLayersWindow> m_compositor_layers_window;
     QPointer<WebContentView> m_view_picking_compositor_layer;
 
