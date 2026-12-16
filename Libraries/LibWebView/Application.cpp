@@ -2156,6 +2156,30 @@ ErrorOr<Container> Application::create_container(ByteString name, ByteString col
     return container;
 }
 
+bool Application::container_has_views(BrowsingSession const& session) const
+{
+    auto has_views = false;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        has_views = &view.session() == &session;
+        return has_views ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return has_views;
+}
+
+void Application::did_close_view_of_container(Badge<ViewImplementation>, BrowsingSession& session)
+{
+    // NB: Deferred, as the view is still on its way out, and whatever closed it may open another view of the container
+    //     before the event loop comes back around.
+    Core::deferred_invoke([weak_session = session.make_weak_ptr<BrowsingSession>()] {
+        auto session = weak_session.strong_ref();
+        if (!session || session == the().m_container_session_of_run || the().container_has_views(*session))
+            return;
+        // NB: Anything of the session that still needs the network, such as a service worker, gets a RequestServer
+        //     launched for it again.
+        the().m_request_server_manager->retire_instances_of(*session);
+    });
+}
+
 ErrorOr<void> Application::open_container_of_run(ByteString const& name)
 {
     Optional<ContainerId> id;
@@ -2179,12 +2203,7 @@ ErrorOr<void> Application::remove_container(ContainerId id)
         return Error::from_string_literal("No such container");
     if (auto open_session = m_container_sessions.find(id.value); open_session != m_container_sessions.end()) {
         if (auto session = open_session->value.strong_ref()) {
-            auto has_views = false;
-            ViewImplementation::for_each_view([&](ViewImplementation& view) {
-                has_views = &view.session() == session.ptr();
-                return has_views ? IterationDecision::Break : IterationDecision::Continue;
-            });
-            if (has_views)
+            if (container_has_views(*session))
                 return Error::from_string_literal("The container still has open views");
 
             // NB: Its RequestServers would otherwise keep writing to the cache that is about to be wiped.

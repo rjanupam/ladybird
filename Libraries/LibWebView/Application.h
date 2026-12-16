@@ -363,6 +363,10 @@ public:
     // Wipes everything kept for a container, then forgets it. Its views must be closed first.
     ErrorOr<void> remove_container(ContainerId);
 
+    // Once no view shows a container any more, its RequestServers are retired, so that its session closes when the
+    // last of its processes exits rather than at the end of the run.
+    void did_close_view_of_container(Badge<ViewImplementation>, BrowsingSession&);
+
     // Whether the windows and tabs of this run are kept for the next one. A headless run, a browser that WebDriver drives,
     // and one that logs process statistics never join a browser already running on their profile, so they keep none.
     bool persists_sessions() const { return m_persists_sessions; }
@@ -714,6 +718,7 @@ private:
     LexicalPath container_data_root(ContainerId) const;
     ErrorOr<void> remove_container_files(ContainerId);
     ErrorOr<void> open_container_of_run(ByteString const& name);
+    bool container_has_views(BrowsingSession const&) const;
 
     void initialize_page_options();
     void initialize_extensions(ProfileOwnership);
