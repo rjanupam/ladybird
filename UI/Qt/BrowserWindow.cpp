@@ -1008,6 +1008,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
             .first_load = {},
         };
         auto* tab = new Tab(this, AK::move(deferred_tab));
+        tab->set_container_id(restored.container_id);
         tab->set_pinned(restored.pinned);
         m_tabs_container->insert_tab(index, tab, tab->title());
         initialize_tab(tab);
@@ -1015,7 +1016,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
         return *tab;
     }
 
-    auto* tab = new Tab(this);
+    auto* tab = new Tab(this, {}, restored.container_id);
     // The tab already has a row, so initialize_tab() doesn't register a new one.
     tab->set_session_tab_id(restored.tab_id);
     tab->set_pinned(restored.pinned);
@@ -1208,6 +1209,7 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
             .initial_url = reopened.has_value() ? reopened->active_url : (tab->is_loaded() ? URL::URL {} : tab->url()),
             .insertion_index = insertion_index >= 0 ? Optional<i64> { insertion_index } : Optional<i64> {},
             .is_active = m_current_tab == tab ? SessionStore::IsActive::Yes : SessionStore::IsActive::No,
+            .container_id = tab->container_id(),
         };
         auto session_tab_id = session().tab_opened(AK::move(opened), AK::move(reopened));
         if (session_tab_id.is_error())
