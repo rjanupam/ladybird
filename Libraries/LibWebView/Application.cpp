@@ -2929,126 +2929,11 @@ ErrorOr<void> Application::launch_services()
     if (!m_browser_options.headless_mode.has_value() && !m_browser_options.webdriver_browser_endpoint.has_value())
         m_tab_discarder = make<TabDiscarder>();
 
-    if (m_browser_options.disable_sql_database == DisableSQLDatabase::No) {
-        auto database_path = profile().paths().data;
-        auto database = TRY(Database::Database::create(database_path, "Ladybird"sv));
-        TRY(database->set_busy_timeout(browsing_database_busy_timeout_ms));
-
-        // The browsing database is shared by several stores, so the decision to fall back is
-        // made for the file as a whole: if any store's schema is too new, none of them may
-        // modify the file. The check-only preflight never writes, so the file is untouched
-        // if any store then has to veto.
-        auto cookies_outcome = TRY(CookieJar::migrate_schema(database, Database::MigrationMode::CheckOnly));
-        auto hsts_outcome = TRY(HSTSStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
-        auto storage_outcome = TRY(StorageJar::migrate_schema(database, Database::MigrationMode::CheckOnly));
-        auto downloads_outcome = TRY(DownloadStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
-        auto indexed_db_outcome = TRY(IndexedDBStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
-        auto service_workers_outcome = TRY(ServiceWorkerStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
-
-        if (cookies_outcome == Database::MigrationOutcome::Success && hsts_outcome == Database::MigrationOutcome::Success && storage_outcome == Database::MigrationOutcome::Success && downloads_outcome == Database::MigrationOutcome::Success && indexed_db_outcome == Database::MigrationOutcome::Success && service_workers_outcome == Database::MigrationOutcome::Success) {
-            // Apply in order, stopping at the first store that finds the database too new
-            // (a concurrent process may have migrated it since the preflight).
-            cookies_outcome = TRY(CookieJar::migrate_schema(database));
-            hsts_outcome = cookies_outcome == Database::MigrationOutcome::Success
-                ? TRY(HSTSStore::migrate_schema(database))
-                : Database::MigrationOutcome::DatabaseTooNew;
-            storage_outcome = hsts_outcome == Database::MigrationOutcome::Success
-                ? TRY(StorageJar::migrate_schema(database))
-                : Database::MigrationOutcome::DatabaseTooNew;
-            downloads_outcome = storage_outcome == Database::MigrationOutcome::Success
-                ? TRY(DownloadStore::migrate_schema(database))
-                : Database::MigrationOutcome::DatabaseTooNew;
-            indexed_db_outcome = downloads_outcome == Database::MigrationOutcome::Success
-                ? TRY(IndexedDBStore::migrate_schema(database))
-                : Database::MigrationOutcome::DatabaseTooNew;
-            service_workers_outcome = indexed_db_outcome == Database::MigrationOutcome::Success
-                ? TRY(ServiceWorkerStore::migrate_schema(database))
-                : Database::MigrationOutcome::DatabaseTooNew;
-        }
-
-        // If any store finds the shared file too new, including a concurrent process migrating it
-        // between the preflight and an apply above, none of them may persist this session, even if
-        // an earlier store already migrated. Otherwise, we would keep writing to a vetoed database.
-        if (cookies_outcome != Database::MigrationOutcome::Success || hsts_outcome != Database::MigrationOutcome::Success || storage_outcome != Database::MigrationOutcome::Success || downloads_outcome != Database::MigrationOutcome::Success || indexed_db_outcome != Database::MigrationOutcome::Success || service_workers_outcome != Database::MigrationOutcome::Success) {
-            warnln("Browsing database was created by a newer Ladybird version; cookies, web storage, IndexedDB databases, service worker registrations, caches of the Cache API, HSTS policies and unfinished downloads will not be persisted this session");
-            cookies_outcome = Database::MigrationOutcome::DatabaseTooNew;
-            hsts_outcome = Database::MigrationOutcome::DatabaseTooNew;
-            storage_outcome = Database::MigrationOutcome::DatabaseTooNew;
-            downloads_outcome = Database::MigrationOutcome::DatabaseTooNew;
-            indexed_db_outcome = Database::MigrationOutcome::DatabaseTooNew;
-            service_workers_outcome = Database::MigrationOutcome::DatabaseTooNew;
-        }
-
-        // A headless run, a browser that WebDriver drives, and one that logs process statistics never join a browser
-        // already running on their profile.
-        auto might_share_profile = m_browser_options.headless_mode.has_value() || m_browser_options.webdriver_browser_endpoint.has_value() || m_stats_log;
-
-        if (cookies_outcome == Database::MigrationOutcome::Success) {
-            // FIXME: The UI decides which windows to restore after the Hub opens the jar. Account for an explicit
-            //        restart and for recovery stopping after repeated crashes.
-            auto previous_session_cookies = CookieJar::PreviousSessionCookies::Discard;
-            if (might_share_profile)
-                previous_session_cookies = CookieJar::PreviousSessionCookies::Ignore;
-            else if (m_settings->restore_previous_session())
-                previous_session_cookies = CookieJar::PreviousSessionCookies::Restore;
-            m_default_session->cookie_jar = TRY(CookieJar::create(database, previous_session_cookies));
-        } else {
-            m_default_session->cookie_jar = CookieJar::create();
-        }
-
-        if (hsts_outcome == Database::MigrationOutcome::Success)
-            m_default_session->hsts_store = TRY(HSTSStore::create(database));
-        else
-            m_default_session->hsts_store = HSTSStore::create();
-
-        if (storage_outcome == Database::MigrationOutcome::Success)
-            m_default_session->storage_jar = TRY(StorageJar::create(database));
-        else
-            m_default_session->storage_jar = StorageJar::create();
-
-        // Backends sharing a profile would overwrite each other's records; potentially shared profiles use memory only.
-        if (indexed_db_outcome == Database::MigrationOutcome::Success && !might_share_profile)
-            m_default_session->indexed_db_store = TRY(IndexedDBStore::create(database));
-
-        if (service_workers_outcome == Database::MigrationOutcome::Success && !might_share_profile) {
-            auto service_worker_directory = LexicalPath::join(profile().paths().data, "ServiceWorkers"sv).string();
-            m_default_session->service_worker_store = TRY(ServiceWorkerStore::create(database, service_worker_directory));
-            m_default_session->service_worker_cache_store = TRY(ServiceWorkerCacheStore::create(database, service_worker_directory));
-            m_default_session->service_worker_registry->load_stored_registrations();
-            m_default_session->service_worker_registry->load_stored_caches();
-        }
-
-        if (downloads_outcome == Database::MigrationOutcome::Success)
-            m_download_store = TRY(DownloadStore::create(database));
-        else
-            m_download_store = DownloadStore::create_disabled();
-
-        // Recovery rewrites session state, so it must not run on a profile another browser may be using.
-        m_persists_sessions = !might_share_profile;
-    } else {
-        m_default_session->cookie_jar = CookieJar::create();
-        m_default_session->hsts_store = HSTSStore::create();
-        m_default_session->storage_jar = StorageJar::create();
-        m_download_store = DownloadStore::create_disabled();
-    }
+    TRY(populate_persistent_session(*m_default_session, LexicalPath { profile().paths().data }));
 
     m_default_session->cookie_jar->set_on_cookie_change([](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
         ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::No);
     });
-
-    m_default_session->blob_url_store = make<BlobURLStore>();
-
-    // NB: The entries of the origin private file systems are kept with the profile, unless nothing of it is.
-    auto file_system_store = m_browser_options.disable_sql_database == DisableSQLDatabase::No
-        ? FileSystemStore::create(LexicalPath::join(profile().paths().data, "FileSystem"sv).string())
-        : FileSystemStore::create_temporary();
-    // NB: A browser that is already running on the profile has its store, as a headless run finds, for one.
-    if (file_system_store.is_error() && m_browser_options.disable_sql_database == DisableSQLDatabase::No)
-        file_system_store = FileSystemStore::create_temporary();
-    if (file_system_store.is_error())
-        warnln("Unable to create the file system store, so pages get no origin private file system: {}", file_system_store.error());
-    else
-        m_default_session->file_system_store = file_system_store.release_value();
 
     m_file_downloader.adopt_download_store({}, *m_download_store);
 
@@ -3106,6 +2991,148 @@ ErrorOr<void> Application::launch_services()
                 warnln("Unable to launch devtools server: {}", result.error());
         });
     }
+
+    return {};
+}
+
+ErrorOr<void> Application::populate_persistent_session(BrowsingSession& session, LexicalPath const& data_root)
+{
+    // NB: Downloads, and whether windows are kept for the next launch, belong to the profile rather than to a
+    //     session, so only the default session's database holds them.
+    auto is_default_session = session.kind() == SessionKind::Default;
+
+    if (m_browser_options.disable_sql_database == DisableSQLDatabase::No) {
+        auto database = TRY(Database::Database::create(data_root.string(), "Ladybird"sv));
+        TRY(database->set_busy_timeout(browsing_database_busy_timeout_ms));
+
+        // The browsing database is shared by several stores, so the decision to fall back is
+        // made for the file as a whole: if any store's schema is too new, none of them may
+        // modify the file. The check-only preflight never writes, so the file is untouched
+        // if any store then has to veto.
+        auto cookies_outcome = TRY(CookieJar::migrate_schema(database, Database::MigrationMode::CheckOnly));
+        auto hsts_outcome = TRY(HSTSStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
+        auto storage_outcome = TRY(StorageJar::migrate_schema(database, Database::MigrationMode::CheckOnly));
+        // NB: A container keeps no downloads, so their table is the default session's alone.
+        auto downloads_outcome = Database::MigrationOutcome::Success;
+        if (is_default_session)
+            downloads_outcome = TRY(DownloadStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
+        auto indexed_db_outcome = TRY(IndexedDBStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
+        auto service_workers_outcome = TRY(ServiceWorkerStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
+
+        if (cookies_outcome == Database::MigrationOutcome::Success && hsts_outcome == Database::MigrationOutcome::Success && storage_outcome == Database::MigrationOutcome::Success && downloads_outcome == Database::MigrationOutcome::Success && indexed_db_outcome == Database::MigrationOutcome::Success && service_workers_outcome == Database::MigrationOutcome::Success) {
+            // Apply in order, stopping at the first store that finds the database too new
+            // (a concurrent process may have migrated it since the preflight).
+            cookies_outcome = TRY(CookieJar::migrate_schema(database));
+            hsts_outcome = cookies_outcome == Database::MigrationOutcome::Success
+                ? TRY(HSTSStore::migrate_schema(database))
+                : Database::MigrationOutcome::DatabaseTooNew;
+            storage_outcome = hsts_outcome == Database::MigrationOutcome::Success
+                ? TRY(StorageJar::migrate_schema(database))
+                : Database::MigrationOutcome::DatabaseTooNew;
+            // NB: A container has no downloads table, so the chain passes straight through to IndexedDB.
+            if (is_default_session) {
+                downloads_outcome = storage_outcome == Database::MigrationOutcome::Success
+                    ? TRY(DownloadStore::migrate_schema(database))
+                    : Database::MigrationOutcome::DatabaseTooNew;
+            } else {
+                downloads_outcome = storage_outcome;
+            }
+            indexed_db_outcome = downloads_outcome == Database::MigrationOutcome::Success
+                ? TRY(IndexedDBStore::migrate_schema(database))
+                : Database::MigrationOutcome::DatabaseTooNew;
+            service_workers_outcome = indexed_db_outcome == Database::MigrationOutcome::Success
+                ? TRY(ServiceWorkerStore::migrate_schema(database))
+                : Database::MigrationOutcome::DatabaseTooNew;
+        }
+
+        // If any store finds the shared file too new, including a concurrent process migrating it
+        // between the preflight and an apply above, none of them may persist this session, even if
+        // an earlier store already migrated. Otherwise, we would keep writing to a vetoed database.
+        if (cookies_outcome != Database::MigrationOutcome::Success || hsts_outcome != Database::MigrationOutcome::Success || storage_outcome != Database::MigrationOutcome::Success || downloads_outcome != Database::MigrationOutcome::Success || indexed_db_outcome != Database::MigrationOutcome::Success || service_workers_outcome != Database::MigrationOutcome::Success) {
+            warnln("Browsing database was created by a newer Ladybird version; cookies, web storage, IndexedDB databases, service worker registrations, caches of the Cache API, HSTS policies and unfinished downloads will not be persisted this session");
+            cookies_outcome = Database::MigrationOutcome::DatabaseTooNew;
+            hsts_outcome = Database::MigrationOutcome::DatabaseTooNew;
+            storage_outcome = Database::MigrationOutcome::DatabaseTooNew;
+            downloads_outcome = Database::MigrationOutcome::DatabaseTooNew;
+            indexed_db_outcome = Database::MigrationOutcome::DatabaseTooNew;
+            service_workers_outcome = Database::MigrationOutcome::DatabaseTooNew;
+        }
+
+        // A headless run, a browser that WebDriver drives, and one that logs process statistics never join a browser
+        // already running on their profile.
+        auto might_share_profile = m_browser_options.headless_mode.has_value() || m_browser_options.webdriver_browser_endpoint.has_value() || m_stats_log;
+
+        if (cookies_outcome == Database::MigrationOutcome::Success) {
+            // FIXME: The UI decides which windows to restore after the Hub opens the jar. Account for an explicit
+            //        restart and for recovery stopping after repeated crashes.
+            auto previous_session_cookies = CookieJar::PreviousSessionCookies::Discard;
+            if (might_share_profile)
+                previous_session_cookies = CookieJar::PreviousSessionCookies::Ignore;
+            else if (auto container_id = session.container_id(); container_id.has_value() && m_containers_opened_in_run.contains(container_id->value))
+                previous_session_cookies = CookieJar::PreviousSessionCookies::Restore;
+            else if (m_settings->restore_previous_session())
+                previous_session_cookies = CookieJar::PreviousSessionCookies::Restore;
+            session.cookie_jar = TRY(CookieJar::create(database, previous_session_cookies));
+            // NB: A container's session closes with its last view and may open again in the same run, which has to find
+            //     the session cookies it left.
+            if (auto container_id = session.container_id(); container_id.has_value())
+                m_containers_opened_in_run.set(container_id->value);
+        } else {
+            session.cookie_jar = CookieJar::create();
+        }
+
+        if (hsts_outcome == Database::MigrationOutcome::Success)
+            session.hsts_store = TRY(HSTSStore::create(database));
+        else
+            session.hsts_store = HSTSStore::create();
+
+        if (storage_outcome == Database::MigrationOutcome::Success)
+            session.storage_jar = TRY(StorageJar::create(database));
+        else
+            session.storage_jar = StorageJar::create();
+
+        // Backends sharing a profile would overwrite each other's records; potentially shared profiles use memory only.
+        if (indexed_db_outcome == Database::MigrationOutcome::Success && !might_share_profile)
+            session.indexed_db_store = TRY(IndexedDBStore::create(database));
+
+        if (service_workers_outcome == Database::MigrationOutcome::Success && !might_share_profile) {
+            auto service_worker_directory = LexicalPath::join(data_root.string(), "ServiceWorkers"sv).string();
+            session.service_worker_store = TRY(ServiceWorkerStore::create(database, service_worker_directory));
+            session.service_worker_cache_store = TRY(ServiceWorkerCacheStore::create(database, service_worker_directory));
+            session.service_worker_registry->load_stored_registrations();
+            session.service_worker_registry->load_stored_caches();
+        }
+
+        if (is_default_session) {
+            if (downloads_outcome == Database::MigrationOutcome::Success)
+                m_download_store = TRY(DownloadStore::create(database));
+            else
+                m_download_store = DownloadStore::create_disabled();
+
+            // Recovery rewrites session state, so it must not run on a profile another browser may be using.
+            m_persists_sessions = !might_share_profile;
+        }
+    } else {
+        session.cookie_jar = CookieJar::create();
+        session.hsts_store = HSTSStore::create();
+        session.storage_jar = StorageJar::create();
+        if (is_default_session)
+            m_download_store = DownloadStore::create_disabled();
+    }
+
+    session.blob_url_store = make<BlobURLStore>();
+
+    // NB: The entries of the origin private file systems are kept with the session, unless nothing of it is.
+    auto file_system_store = m_browser_options.disable_sql_database == DisableSQLDatabase::No
+        ? FileSystemStore::create(LexicalPath::join(data_root.string(), "FileSystem"sv).string())
+        : FileSystemStore::create_temporary();
+    // NB: A browser that is already running on the profile has its store, as a headless run finds, for one.
+    if (file_system_store.is_error() && m_browser_options.disable_sql_database == DisableSQLDatabase::No)
+        file_system_store = FileSystemStore::create_temporary();
+    if (file_system_store.is_error())
+        warnln("Unable to create the file system store, so pages get no origin private file system: {}", file_system_store.error());
+    else
+        session.file_system_store = file_system_store.release_value();
 
     return {};
 }
