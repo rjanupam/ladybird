@@ -601,6 +601,10 @@ private:
     ErrorOr<NonnullRefPtr<WebContentClient>> create_web_content_client(BrowsingSession&, Web::PageId initial_page_id, Optional<Web::HTML::CrossProcessId> navigable_to_adopt = {}, Optional<Web::HTML::CrossProcessId> initial_document_state_id = {}, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables = {}, Optional<Web::HTML::SessionHistoryEntryDescriptor> canonical_initial_history_entry = {}, Web::HTML::VisibilityState system_visibility_state = Web::HTML::VisibilityState::Hidden);
 
     ErrorOr<void> launch_services();
+
+    // Gives a session its stores, under data_root. The default session's root is the profile's, so what it has
+    // saved does not move; a container's root holds that container alone.
+    ErrorOr<void> populate_persistent_session(BrowsingSession&, LexicalPath const& data_root);
     void launch_spare_web_content_process();
     enum class CompositorLaunch {
         Now,
