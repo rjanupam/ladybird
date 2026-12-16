@@ -1937,8 +1937,9 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
         auto location = next_insertion_index.has_value() ? BrowserWindow::TabLocation::at_index(*next_insertion_index) : BrowserWindow::TabLocation::end();
         Optional<SessionStore::ReopenedTab> reopened;
         if (closed_tab.tab_id.has_value())
-            reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
-        auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, move(reopened));
+            reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index, .container_id = closed_tab.container_id };
+        // NB: A reopened tab goes back into the container it was closed in.
+        auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, move(reopened), closed_tab.container_id);
         if (next_insertion_index.has_value())
             ++*next_insertion_index;
 
