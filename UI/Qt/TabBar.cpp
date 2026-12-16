@@ -24,6 +24,7 @@
 #if defined(USE_DIRECTX)
 #    include <UI/Qt/FloatingSurfaceLayer.h>
 #endif
+#include <UI/Qt/Containers.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
 #include <UI/Qt/SessionStore.h>
@@ -1675,6 +1676,20 @@ void TabBar::paintEvent(QPaintEvent*)
             painter.restore();
         };
         paint_title();
+
+        // A tab in a container carries a stripe of the container's colour, along its bottom, or along the leading edge
+        // of a vertical tab.
+        if (auto container_id = tab_for_index ? tab_for_index->container_id() : Optional<u32> {}; container_id.has_value()) {
+            painter.save();
+            painter.setClipping(false);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Containers::color_of(*container_id));
+            auto stripe = is_vertical
+                ? QRectF(shape_rect.left() + 1, shape_rect.top() + 6, 3, max(shape_rect.height() - 12, 0.0))
+                : QRectF(shape_rect.left() + 8, shape_rect.bottom() - 3, max(shape_rect.width() - 16, 0.0), 2.5);
+            painter.drawRoundedRect(stripe, 1.25, 1.25);
+            painter.restore();
+        }
     }
 
     m_tab_title_texts = AK::move(title_texts);
@@ -3903,6 +3918,14 @@ void TabWidget::set_current_tab(Tab* widget)
 int TabWidget::index_of(Tab* widget) const
 {
     return m_stacked_widget->indexOf(widget);
+}
+
+void TabWidget::set_new_tab_button_menu(QMenu* menu)
+{
+    m_new_tab_button->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(m_new_tab_button, &QWidget::customContextMenuRequested, menu, [this, menu](QPoint const& position) {
+        menu->popup(m_new_tab_button->mapToGlobal(position));
+    });
 }
 
 void TabWidget::set_new_tab_action(QAction* action)

@@ -14,6 +14,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/Containers.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/HubConnection.h>
@@ -66,6 +67,11 @@ void HubConnection::die()
 
     // The UI has nothing left to show without the Hub.
     Core::Process::terminate_immediately(1);
+}
+
+void HubConnection::containers_changed(Vector<Hub::ContainerDescription> containers)
+{
+    Containers::the().did_change(move(containers));
 }
 
 void HubConnection::crash_reports_changed()

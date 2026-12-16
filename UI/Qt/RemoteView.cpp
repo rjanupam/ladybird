@@ -95,6 +95,7 @@ bool RemoteView::open_view(Hub::View::InitialState initial_state)
 #ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     auto view = HubConnection::the().create_view({
         .is_private = initial_state.is_private,
+        .container_id = initial_state.container_id,
         .device_pixel_ratio = initial_state.device_pixel_ratio,
         .maximum_frames_per_second = initial_state.maximum_frames_per_second,
         .display_id = initial_state.display_id,

@@ -25,6 +25,8 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/Containers.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/DevToolsBanner.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
@@ -525,6 +527,17 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
     }
 
     m_tabs_container->set_new_tab_action(Application::the().new_tab_action());
+    if (m_is_private == WebView::IsPrivate::No) {
+        m_tabs_container->set_new_tab_button_menu(create_containers_menu("New Container Tab", this, IncludeNoContainer::No, [this](Optional<u32> container_id) {
+            open_new_tab(TabLocation::end(), container_id);
+        }));
+        // NB: A container's new name or colour shows on its tabs at once.
+        QObject::connect(&Containers::the(), &Containers::changed, this, [this] {
+            for (int i = 0; i < m_tabs_container->count(); ++i)
+                tab_title_changed(i, m_tabs_container->tab(i)->title());
+            m_tabs_container->tab_bar()->update();
+        });
+    }
 
     auto* main_widget = new QWidget(this);
     auto* main_layout = new QVBoxLayout(main_widget);
@@ -639,6 +652,12 @@ void BrowserWindow::initialize_ladybird_menu()
     m_ladybird_menu->setMinimumWidth(LADYBIRD_MENU_WIDTH);
 
     m_ladybird_menu->addAction(application.new_tab_action());
+    // NB: A private window has no containers.
+    if (m_is_private == WebView::IsPrivate::No) {
+        m_ladybird_menu->addMenu(create_containers_menu("New Container Tab", this, IncludeNoContainer::No, [this](Optional<u32> container_id) {
+            open_new_tab(TabLocation::end(), container_id);
+        }));
+    }
     m_ladybird_menu->addAction(application.new_window_action());
     m_ladybird_menu->addAction(application.new_private_window_action());
     m_ladybird_menu->addAction(application.reopen_recently_closed_tab_action());
@@ -811,19 +830,19 @@ void BrowserWindow::on_devtools_disabled()
     m_devtools_banner->hide();
 }
 
-Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab activate_tab, TabLocation location)
+Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab activate_tab, TabLocation location, Optional<u32> container_id)
 {
-    auto& tab = create_new_tab(activate_tab, location);
+    auto& tab = create_new_tab(activate_tab, location, {}, container_id);
     tab.navigate(url);
     return tab;
 }
 
-void BrowserWindow::open_new_tab(TabLocation location)
+void BrowserWindow::open_new_tab(TabLocation location, Optional<u32> container_id)
 {
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it
     //     is, rather than fading in again.
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
-    auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, location);
+    auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, location, container_id);
     tab.set_url_is_hidden(true);
     tab.focus_location_editor(focus_ring_transition);
 }
@@ -849,7 +868,8 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
             fallback_url = WebView::display_url_for_session_history_entry(*top_level_entry);
     }
 
-    auto& duplicate = create_new_tab(activate_tab, TabLocation::after_tab(source_tab));
+    // NB: A duplicate stays in its source's container.
+    auto& duplicate = create_new_tab(activate_tab, TabLocation::after_tab(source_tab), {}, source_tab.container_id());
     if (!history.has_value() || duplicate.view().restore_session_history_from_snapshot(history.release_value()).is_error())
         duplicate.navigate(fallback_url);
 }
@@ -1011,17 +1031,17 @@ bool BrowserWindow::has_chrome_in_titlebar()
     return use_native_macos_window_controls() || uses_client_side_decorations();
 }
 
-Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocation location, Optional<SessionStore::ReopenedTab> reopened)
+Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocation location, Optional<SessionStore::ReopenedTab> reopened, Optional<u32> container_id)
 {
     cancel_window_close_preflight();
-    return insert_new_tab(*new Tab(this), activate_tab, location, AK::move(reopened));
+    return insert_new_tab(*new Tab(this, {}, container_id), activate_tab, location, AK::move(reopened));
 }
 
-Tab& BrowserWindow::create_deferred_tab(Variant<URL::URL, Web::HTML::PreparedNavigationDescriptor> first_load, TabLocation location)
+Tab& BrowserWindow::create_deferred_tab(Variant<URL::URL, Web::HTML::PreparedNavigationDescriptor> first_load, TabLocation location, Optional<u32> container_id)
 {
     // NB: The first tab of a window becomes its current tab, which loads at once.
     if (!m_current_tab) {
-        auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location);
+        auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location, {}, container_id);
         first_load.visit(
             [&](URL::URL const& url) { tab.navigate(url); },
             [&](Web::HTML::PreparedNavigationDescriptor& navigation) { tab.view().load(AK::move(navigation)); });
@@ -1045,7 +1065,9 @@ Tab& BrowserWindow::create_deferred_tab(Variant<URL::URL, Web::HTML::PreparedNav
         .discarded_tab_state_id = {},
         .first_load = AK::move(first_load),
     };
-    auto& tab = insert_new_tab(*new Tab(this, AK::move(deferred_tab)), Web::HTML::ActivateTab::No, location, {});
+    auto* deferred = new Tab(this, AK::move(deferred_tab));
+    deferred->set_container_id(container_id);
+    auto& tab = insert_new_tab(*deferred, Web::HTML::ActivateTab::No, location, {});
     tab_title_changed(m_tabs_container->index_of(&tab), tab.title());
     tab_favicon_changed(m_tabs_container->index_of(&tab), tab.favicon());
     return tab;
@@ -1502,6 +1524,8 @@ void BrowserWindow::discard_tab(Tab& tab)
         .first_load = {},
     };
     auto* discarded_tab = new Tab(this, AK::move(deferred_tab));
+    // NB: The tab reloads in the container it was discarded from.
+    discarded_tab->set_container_id(tab.container_id());
     discarded_tab->set_needs_attention(tab.needs_attention());
     // NB: The tab that stands in for the discarded one takes its place among the tabs that the window and other tabs
     //     refer to, such as the background tabs opened from the current tab, which new ones open after.
@@ -1751,7 +1775,12 @@ void BrowserWindow::tab_title_changed(int index, QString const& title)
 {
     m_tabs_container->status_bar().tabs_changed();
     m_tabs_container->set_tab_text(index, title);
-    m_tabs_container->set_tab_tooltip(index, title);
+    auto tooltip = title;
+    if (auto* tab = m_tabs_container->tab(index); tab && tab->container_id().has_value()) {
+        if (auto const* container = Containers::the().find(*tab->container_id()))
+            tooltip = qformatted("{}\n{} container", ak_string_from_qstring(title), container->name);
+    }
+    m_tabs_container->set_tab_tooltip(index, tooltip);
 
     if (m_tabs_container->current_index() == index)
         update_window_title(title);

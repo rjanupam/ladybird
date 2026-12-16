@@ -96,6 +96,8 @@ struct WebCompatReportCapture {
 
 struct WebContentViewInitialState {
     WebView::IsPrivate is_private { WebView::IsPrivate::No };
+    // The container to open a new view in. A view the Hub opened already is in whichever its opener was.
+    Optional<u32> container_id {};
     double maximum_frames_per_second { 60.0 };
     Optional<u64> display_id;
     Optional<float> high_dynamic_range_headroom;

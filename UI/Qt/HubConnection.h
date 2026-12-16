@@ -81,6 +81,7 @@ private:
 
     // ^HubClientEndpoint
     virtual void crash_reports_changed() override;
+    virtual void containers_changed(Vector<Hub::ContainerDescription>) override;
     virtual void request_finished(u64 request_id, bool had_network_error, Optional<u32> response_code, Vector<HTTP::Header> response_headers, ByteString body) override;
     virtual void app_open_new_tab(Vector<URL::URL> urls) override;
     virtual void app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) override;

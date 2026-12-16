@@ -46,8 +46,10 @@ class WebUIPages;
 class BackgroundTabLoader;
 class Bookmarks;
 class CompositorLayersWindow;
+class ContainersDialog;
 class ExtensionWindow;
 class ProcessManagerWindow;
+class RemoteView;
 class SoftwareUpdater;
 class WebContentView;
 
@@ -149,6 +151,10 @@ public:
     SessionLaunchPolicy launch_restore_policy() const;
 
     void open_new_tab();
+    void open_new_container_tab(Optional<u32> container_id);
+    // NB: Only from a normal window, as a private one has no containers.
+    void open_url_in_new_container_tab(RemoteView const& source_view, URL::URL const& url, Optional<u32> container_id);
+    void show_containers_dialog(QWidget* parent);
     void open_new_window(WebView::IsPrivate);
     enum class ReopenClosedWindow {
         InNewWindow,
@@ -513,6 +519,7 @@ private:
     u64 m_next_external_url_handler_id { 1 };
     BrowserWindow* m_active_window { nullptr };
     OwnPtr<ProcessManagerWindow> m_process_manager_window;
+    QPointer<ContainersDialog> m_containers_dialog;
     OwnPtr<CompositorLayersWindow> m_compositor_layers_window;
     QPointer<WebContentView> m_view_picking_compositor_layer;
 
