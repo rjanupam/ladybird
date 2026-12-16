@@ -1863,7 +1863,7 @@ NonnullRefPtr<BrowsingSession> Application::session_for_new_view(IsPrivate is_pr
     if (auto session = the().m_private_session.strong_ref())
         return *session;
 
-    auto session = BrowsingSession::create(IsPrivate::Yes);
+    auto session = BrowsingSession::create(SessionKind::Private);
     session->permission_manager = PermissionManager::create_for_private_session(*the().m_default_session->permission_manager);
     session->permission_manager->register_observer(*the().m_permission_manager_observer);
     session->permission_manager->on_deadlines_changed = [] { the().schedule_permission_expiry(); };
@@ -2590,7 +2590,7 @@ static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange con
 
 ErrorOr<void> Application::launch_services()
 {
-    m_default_session = BrowsingSession::create(IsPrivate::No);
+    m_default_session = BrowsingSession::create(SessionKind::Default);
     StorageAreaRegistry::the().on_change_for_devtools = [this](StorageJar& jar, WebView::StorageChange const& change) {
         // Only an attached DevTools has anyone to tell, and the lookup below isn't free on a page's write path.
         if (m_devtools)

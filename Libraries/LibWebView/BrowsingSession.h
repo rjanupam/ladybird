@@ -9,6 +9,7 @@
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
@@ -33,16 +34,43 @@ enum class IsPrivate : u8 {
     Yes,
 };
 
+// Identifies a container: a session the user named, which keeps its own cookies, storage, cache and permissions
+// while the rest of the profile, such as history and bookmarks, stays shared with every other session.
+struct ContainerId {
+    u32 value { 0 };
+
+    bool operator==(ContainerId const&) const = default;
+};
+
+enum class SessionKind : u8 {
+    // The profile's own session, whose data lives at the top of the profile.
+    Default,
+    // A named session of the profile, whose data lives in a directory of its own.
+    Container,
+    // A session of a private window, which writes nothing to disk.
+    Private,
+};
+
 // The ordinary session lives as long as the application. A private one is owned by its views and content processes,
 // and everything else holds it weakly, so nothing outliving them can bring one back.
 class WEBVIEW_API BrowsingSession
     : public RefCounted<BrowsingSession>
     , public Weakable<BrowsingSession> {
 public:
-    static NonnullRefPtr<BrowsingSession> create(IsPrivate);
+    static NonnullRefPtr<BrowsingSession> create(SessionKind, Optional<ContainerId> = {});
     ~BrowsingSession();
 
-    IsPrivate is_private() const { return m_is_private; }
+    SessionKind kind() const { return m_kind; }
+
+    // NB: Set exactly for a container session.
+    Optional<ContainerId> container_id() const { return m_container_id; }
+
+    // A container is an ordinary session with a name, so what only asks whether a session is private keeps its
+    // answer, and the audit of those call sites comes later.
+    IsPrivate is_private() const { return m_kind == SessionKind::Private ? IsPrivate::Yes : IsPrivate::No; }
+
+    // Whether the session keeps its data on disk, rather than in memory for the length of the run.
+    bool is_persistent() const { return m_kind != SessionKind::Private; }
 
     // No two sessions of the application share an ID.
     u64 id() const { return m_id; }
@@ -85,10 +113,11 @@ public:
     NonnullOwnPtr<ServiceWorkerRegistry> service_worker_registry;
 
 private:
-    explicit BrowsingSession(IsPrivate);
+    explicit BrowsingSession(SessionKind, Optional<ContainerId>);
 
     u64 m_id { 0 };
-    IsPrivate m_is_private { IsPrivate::No };
+    SessionKind m_kind { SessionKind::Default };
+    Optional<ContainerId> m_container_id;
 };
 
 }
