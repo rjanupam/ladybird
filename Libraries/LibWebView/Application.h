@@ -664,6 +664,7 @@ private:
     void for_each_container_session(Function<void(BrowsingSession&)> const&);
     LexicalPath container_data_root(ContainerId) const;
     ErrorOr<void> remove_container_files(ContainerId);
+    ErrorOr<void> open_container_of_run(ByteString const& name);
 
     void initialize_page_options();
     void initialize_extensions(ProfileOwnership);
@@ -930,6 +931,8 @@ private:
     WeakPtr<BrowsingSession> m_private_session;
     OwnPtr<ContainerRegistry> m_container_registry;
     HashMap<u32, WeakPtr<BrowsingSession>> m_container_sessions;
+    // NB: Held for the whole run, see BrowserOptions::container_name.
+    RefPtr<BrowsingSession> m_container_session_of_run;
     HashMap<int, WeakPtr<BrowsingSession>> m_request_server_client_sessions;
 
     // The RequestServer clients of the UI process itself, which may use the cookies of any site.

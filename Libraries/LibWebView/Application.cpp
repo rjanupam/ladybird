@@ -341,7 +341,10 @@ void Application::set_cpu_profiler_process(Core::Process process, OwnPtr<Core::F
 
 ErrorOr<NonnullRefPtr<Requests::RequestClient>> Application::request_server_client(IsPrivate is_private)
 {
-    auto instance = TRY(request_server_manager().browser_instance(session_for_new_view(is_private)));
+    // NB: The UI process's own requests, such as for search suggestions and updates, are not a view's, so they stay out
+    //     of any container.
+    auto& session = is_private == IsPrivate::Yes ? *session_for_new_view(IsPrivate::Yes) : default_session();
+    auto instance = TRY(request_server_manager().browser_instance(session));
     return instance->ui_client();
 }
 
@@ -377,6 +380,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     Optional<StringView> profile_name;
     Optional<StringView> profile_path;
     bool temporary_profile = false;
+    Optional<StringView> container_name;
     bool allow_popups = false;
     bool disable_scripting = false;
     bool disable_sql_database = false;
@@ -487,6 +491,7 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     args_parser.add_option(profile_path, "Use a self-contained profile at an absolute path", "profile-path", 0, "path");
     args_parser.add_option(temporary_profile, "Use a temporary profile that is removed on clean shutdown", "temporary-profile");
 #endif
+    args_parser.add_option(container_name, "Open the views of this run that are not private in the named container, which is made if there is none", "container", 0, "name");
     args_parser.add_option(allow_popups, "Disable popup blocking by default", "allow-popups");
     args_parser.add_option(disable_scripting, "Disable scripting by default", "disable-scripting");
     args_parser.add_option(disable_sql_database, "Disable SQL database", "disable-sql-database");
@@ -687,6 +692,11 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
         if (*web_content_memory_limit_in_mebibytes > NumericLimits<u64>::max() / MiB)
             return Error::from_string_literal("The WebContent memory limit is too large");
         m_browser_options.web_content_memory_limit_in_bytes = *web_content_memory_limit_in_mebibytes * MiB;
+    }
+    if (container_name.has_value()) {
+        if (container_name->is_empty())
+            return Error::from_string_literal("--container needs a name");
+        m_browser_options.container_name = container_name->to_byte_string();
     }
     if (screenshot_delay.has_value())
         m_browser_options.screenshot_delay = *screenshot_delay;
@@ -1857,8 +1867,11 @@ Web::HTML::CrossProcessId Application::allocate_ui_process_cross_process_id()
 
 NonnullRefPtr<BrowsingSession> Application::session_for_new_view(IsPrivate is_private)
 {
-    if (is_private == IsPrivate::No)
+    if (is_private == IsPrivate::No) {
+        if (auto& container_session = the().m_container_session_of_run)
+            return *container_session;
         return *the().m_default_session;
+    }
 
     if (auto session = the().m_private_session.strong_ref())
         return *session;
@@ -1927,6 +1940,23 @@ ErrorOr<Container> Application::create_container(ByteString name, ByteString col
     auto container = TRY(m_container_registry->create_container(move(name), move(color), move(icon)));
     TRY(remove_container_files(container.id));
     return container;
+}
+
+ErrorOr<void> Application::open_container_of_run(ByteString const& name)
+{
+    Optional<ContainerId> id;
+    for (auto const& container : m_container_registry->containers()) {
+        if (container.name == name) {
+            id = container.id;
+            break;
+        }
+    }
+    if (!id.has_value())
+        id = TRY(create_container(name, {}, {})).id;
+
+    m_container_session_of_run = TRY(session_for_container(*id));
+    dbgln("Opening the views of this run in container '{}' (ID {})", name, id->value);
+    return {};
 }
 
 ErrorOr<void> Application::remove_container(ContainerId id)
@@ -2595,6 +2625,9 @@ void Application::launch_spare_web_content_process()
 
     if (m_spare_web_content_process || m_has_queued_task_to_launch_spare_web_content_process)
         return;
+    // NB: The spare process belongs to the default session, which no view opens in while a container is the run's.
+    if (m_container_session_of_run)
+        return;
     m_has_queued_task_to_launch_spare_web_content_process = true;
 
     Core::deferred_invoke([this]() {
@@ -2717,6 +2750,8 @@ ErrorOr<void> Application::launch_services()
 
     TRY(populate_persistent_session(*m_default_session, LexicalPath { profile().paths().data }));
     m_container_registry = ContainerRegistry::create(profile().paths().config);
+    if (auto const& name = m_browser_options.container_name; name.has_value())
+        TRY(open_container_of_run(*name));
 
     // NB: Extensions hear of the changes of the cookies of this session only.
     m_default_session->cookie_jar->set_on_cookie_change([](HTTP::Cookie::Cookie const& cookie, CookieChange change) {

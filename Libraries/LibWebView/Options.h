@@ -124,6 +124,9 @@ struct BrowserOptions {
     // How much memory a WebContent process may use before it is ended. Zero means that there is no limit, and no value
     // means the default limit for this machine.
     Optional<u64> web_content_memory_limit_in_bytes {};
+    // FIXME: A stand-in until tabs can be opened in a container: every view of the run that is not private opens in the
+    //        container of this name, which is made if there is none.
+    Optional<ByteString> container_name {};
 };
 
 enum class HTTPDiskCacheMode {
