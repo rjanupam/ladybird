@@ -177,6 +177,11 @@ public:
 
     void retire_session(BrowsingSession&);
 
+    // Retires every RequestServer of the session, such as before the data of a removed container is wiped.
+    void retire_instances_of(BrowsingSession const&);
+
+    // The directory that everything a container's RequestServers cache lives under.
+    static ByteString container_cache_root(ContainerId);
 private:
     ErrorOr<NonnullRefPtr<RequestServerInstance>> launch(NonnullRefPtr<BrowsingSession>, Optional<Utf16String> site);
     ErrorOr<void> launch_process(RequestServerInstance&);
@@ -189,8 +194,14 @@ private:
     void read_system_certificates_for(RequestServerInstance&);
     void did_read_system_certificates(SystemCertificates::Changed);
 
-    ByteString sites_directory() const;
-    ByteString cache_path_for_site(Utf16String const& site) const;
+    // The directory that the caches of the session's RequestServers live under. A container keeps one of its own, so
+    // that nothing it caches can tell another session which sites it visited.
+    ByteString cache_root(BrowsingSession const&) const;
+    static ByteString sites_directory(ByteString const& cache_root);
+    Vector<ByteString> all_cache_roots() const;
+    Vector<ByteString> all_sites_directories() const;
+    ByteString cache_path_for_site(BrowsingSession const&, Utf16String const& site) const;
+    ByteString cache_path_for_site(ByteString const& cache_root, Utf16String const& site) const;
     ByteBuffer load_or_create_site_cache_key() const;
     bool is_live_cache_path(ByteString const&) const;
     Vector<ByteString> dormant_site_cache_paths();
