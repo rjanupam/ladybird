@@ -620,7 +620,7 @@ impl Marker {
                 //     several markers are tracing its cells in parallel.
                 let _ = descriptor
                     .external_bytes()
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
                         Some(old.saturating_add(size))
                     });
             }
