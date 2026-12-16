@@ -9,6 +9,7 @@
 #include <Hub/HubCalls.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
+#include <LibWebView/ContainerRegistry.h>
 #include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
@@ -166,6 +167,20 @@ void ConnectionFromUI::detached_downloads_changed(bool active)
 void ConnectionFromUI::download_removed(u64 id, WebView::IsPrivate is_private)
 {
     send<Messages::HubClient::DownloadRemoved>(id, is_private);
+}
+
+Vector<ContainerDescription> ConnectionFromUI::containers()
+{
+    Vector<ContainerDescription> descriptions;
+    for (auto const& container : WebView::Application::container_registry().containers()) {
+        descriptions.append({
+            .id = container.id.value,
+            .name = MUST(String::from_byte_string(container.name)),
+            .color = MUST(String::from_byte_string(container.color)),
+            .icon = MUST(String::from_byte_string(container.icon)),
+        });
+    }
+    return descriptions;
 }
 
 void ConnectionFromUI::crash_reports_changed()
