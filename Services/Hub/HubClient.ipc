@@ -347,6 +347,14 @@ struct Hub::TranslationTarget {
     Vector<String> languages_to_download;
 }
 
+// A container the user made, as the UI shows it. Its colour and icon take Firefox's names.
+struct Hub::ContainerDescription {
+    u32 id;
+    String name;
+    String color;
+    String icon;
+}
+
 // What the UI needs to know about a view at any time, without having to ask.
 struct Hub::ViewState {
     URL::URL url;
@@ -385,12 +393,15 @@ struct Hub::ViewState {
     Optional<URL::Origin> permission_origin;
     Vector<WebView::SitePermissionRow> site_permission_rows;
     bool has_trusted_certificate_exception;
+    // The container whose session the view is in, if any.
+    Optional<u32> container_id;
 }
 
 // What the Hub tells the UI.
 endpoint HubClient
 {
     crash_reports_changed() =|
+    containers_changed(Vector<Hub::ContainerDescription> containers) =|
     request_finished(u64 request_id, bool had_network_error, Optional<u32> response_code, Vector<HTTP::Header> response_headers, ByteString body) =|
     app_open_new_tab(Vector<URL::URL> urls) =|
     app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) =|

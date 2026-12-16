@@ -31,6 +31,7 @@ public:
 
     static ConnectionFromUI* the();
     static Vector<DownloadState> downloads();
+    static Vector<ContainerDescription> containers();
 
     // The ID that the UI gave an input event, from the browser data of the event. Input the UI didn't send has none,
     // whether it carries no browser data or someone else's (WebDriver's, e.g.).

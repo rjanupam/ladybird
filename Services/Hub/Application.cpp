@@ -109,6 +109,16 @@ View& Application::create_view(View::InitialState initial_state, WebView::Canoni
 
 View* Application::create_view_for_new_tab(View::InitialState initial_state)
 {
+    if (initial_state.container_id.has_value() && !initial_state.session && initial_state.is_private == WebView::IsPrivate::No) {
+        auto session = WebView::Application::session_for_container({ .value = *initial_state.container_id });
+        // NB: A view whose container could not be opened fails like one whose page could not, rather than opening in
+        //     another session where the user would not expect it.
+        if (session.is_error()) {
+            warnln("Unable to open container {} for a new view: {}", *initial_state.container_id, session.error());
+            return nullptr;
+        }
+        initial_state.session = session.release_value();
+    }
     return create_view(move(initial_state), nullptr);
 }
 
