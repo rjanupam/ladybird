@@ -448,8 +448,13 @@ void RequestServerManager::did_finish_work(RequestServerInstance& instance)
 void RequestServerManager::retire_instances_of(BrowsingSession const& session)
 {
     for (auto& instance : Vector { m_instances }) {
-        if (&instance->session() == &session)
-            retire(*instance);
+        if (instance->session() != &session)
+            continue;
+        retire(*instance);
+        for (auto client_id : instance->m_client_ids)
+            Application::the().did_disconnect_request_server_client(client_id);
+        if (instance->m_ui_client)
+            Application::the().did_disconnect_request_server_client(instance->m_ui_client->request_server_client_id());
     }
 }
 
