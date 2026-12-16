@@ -976,6 +976,9 @@ protected:
     void update_compositor_display_metadata(WebContentPage&);
 
     explicit ViewImplementation(IsPrivate = IsPrivate::No);
+    // NB: For a view that joins a session other than the one session_for_new_view() would pick, such as that of the
+    //     view it was opened from.
+    explicit ViewImplementation(NonnullRefPtr<BrowsingSession>);
 
     void set_owner_view(ViewImplementation& owner_view);
 

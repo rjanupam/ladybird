@@ -22,6 +22,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     static ErrorOr<NonnullOwnPtr<HeadlessWebView>> try_create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size, IsPrivate = IsPrivate::No);
+    static ErrorOr<NonnullOwnPtr<HeadlessWebView>> try_create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size, NonnullRefPtr<BrowsingSession>);
     static NonnullOwnPtr<HeadlessWebView> create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size, IsPrivate = IsPrivate::No);
     enum class IsOwnedByParent : bool {
         No,
@@ -54,6 +55,7 @@ public:
 
 protected:
     HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size, IsPrivate = IsPrivate::No);
+    HeadlessWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size, NonnullRefPtr<BrowsingSession>);
 
     void propagate_web_content_crash(WebContentCrashReason);
     HeadlessWebView& adopt_child_web_view(NonnullOwnPtr<HeadlessWebView>);
