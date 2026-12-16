@@ -64,6 +64,10 @@ private:
     virtual Messages::HubServer::InitializeResponse initialize() override;
     virtual Messages::HubServer::CreateViewResponse create_view(Hub::NewViewRequest request) override;
     virtual Messages::HubServer::ViewDescriptionResponse view_description(u64 view_id) override;
+    virtual Messages::HubServer::ContainersResponse containers() override;
+    virtual Messages::HubServer::CreateContainerResponse create_container(String name, String color, String icon) override;
+    virtual Messages::HubServer::UpdateContainerResponse update_container(u32 container_id, String name, String color, String icon) override;
+    virtual Messages::HubServer::RemoveContainerResponse remove_container(u32 container_id) override;
     virtual void ui_did_start() override;
     virtual void add_web_ui_page(String host, String title) override;
     virtual void send_web_ui_message(u64 web_ui_id, String name, JsonValue data) override;

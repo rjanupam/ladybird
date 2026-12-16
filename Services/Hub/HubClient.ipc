@@ -339,6 +339,14 @@ struct Hub::TranslationTarget {
 }
 
 // What the UI needs to know about a view at any time, without having to ask.
+// A container the user made, as the UI shows it. Its colour and icon take Firefox's names.
+struct Hub::ContainerDescription {
+    u32 id;
+    String name;
+    String color;
+    String icon;
+}
+
 struct Hub::ViewState {
     URL::URL url;
     URL::URL displayed_url;
@@ -384,6 +392,7 @@ struct Hub::ViewState {
 endpoint HubClient
 {
     crash_reports_changed() =|
+    containers_changed(Vector<Hub::ContainerDescription> containers) =|
     request_finished(u64 request_id, bool had_network_error, Optional<u32> response_code, Vector<HTTP::Header> response_headers, ByteString body) =|
     app_open_new_tab(Vector<URL::URL> urls) =|
     app_open_new_window(Vector<URL::URL> urls, WebView::IsPrivate is_private) =|

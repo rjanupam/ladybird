@@ -803,34 +803,19 @@ Messages::HubServer::InitializeResponse ConnectionFromUI::initialize()
 
 Messages::HubServer::CreateViewResponse ConnectionFromUI::create_view(Hub::NewViewRequest request)
 {
-    View* view = nullptr;
-    RefPtr<WebView::BrowsingSession> session;
-    auto opens_in_container = request.container_id.has_value() && request.is_private == WebView::IsPrivate::No;
-    if (opens_in_container) {
-        auto container_session = WebView::Application::session_for_container({ .value = *request.container_id });
-        if (container_session.is_error())
-            warnln("Unable to open container {} for a new view: {}", *request.container_id, container_session.error());
-        else
-            session = container_session.release_value();
-    }
-
-    // NB: A view whose container could not be opened fails like one whose page could not, rather than opening in
-    //     another session where the user would not expect it.
-    if (!opens_in_container || session) {
-        view = Application::the().create_view_for_new_tab({
-            .is_private = request.is_private,
-            .session = move(session),
-            .device_pixel_ratio = request.device_pixel_ratio,
-            .maximum_frames_per_second = request.maximum_frames_per_second,
-            .display_id = request.display_id,
-            .high_dynamic_range_headroom = request.high_dynamic_range_headroom,
-            .system_theme = move(request.system_theme),
-            .screen_rects = move(request.screen_rects),
-            .owner_view_id = request.owner_view_id,
-            .websites_prefer_dark = request.websites_prefer_dark,
-            .is_tab = request.is_tab,
-        });
-    }
+    auto* view = Application::the().create_view_for_new_tab({
+        .is_private = request.is_private,
+        .container_id = request.container_id,
+        .device_pixel_ratio = request.device_pixel_ratio,
+        .maximum_frames_per_second = request.maximum_frames_per_second,
+        .display_id = request.display_id,
+        .high_dynamic_range_headroom = request.high_dynamic_range_headroom,
+        .system_theme = move(request.system_theme),
+        .screen_rects = move(request.screen_rects),
+        .owner_view_id = request.owner_view_id,
+        .websites_prefer_dark = request.websites_prefer_dark,
+        .is_tab = request.is_tab,
+    });
     if (!view) {
         Hub::ViewState state {};
         // IPC can't carry an empty URL.
@@ -850,6 +835,69 @@ Messages::HubServer::ViewDescriptionResponse ConnectionFromUI::view_description(
     if (!view)
         return Hub::ViewState {};
     return { view->current_state() };
+}
+
+static Vector<Hub::ContainerDescription> container_descriptions()
+{
+    Vector<Hub::ContainerDescription> descriptions;
+    for (auto const& container : WebView::Application::container_registry().containers()) {
+        descriptions.append({
+            .id = container.id.value,
+            .name = MUST(String::from_byte_string(container.name)),
+            .color = MUST(String::from_byte_string(container.color)),
+            .icon = MUST(String::from_byte_string(container.icon)),
+        });
+    }
+    return descriptions;
+}
+
+Messages::HubServer::ContainersResponse ConnectionFromUI::containers()
+{
+    return container_descriptions();
+}
+
+Messages::HubServer::CreateContainerResponse ConnectionFromUI::create_container(String name, String color, String icon)
+{
+    auto container = WebView::Application::the().create_container(name.to_byte_string(), color.to_byte_string(), icon.to_byte_string());
+    if (container.is_error()) {
+        warnln("Unable to create container '{}': {}", name, container.error());
+        return OptionalNone {};
+    }
+    async_containers_changed(container_descriptions());
+    return container.value().id.value;
+}
+
+Messages::HubServer::UpdateContainerResponse ConnectionFromUI::update_container(u32 container_id, String name, String color, String icon)
+{
+    auto& registry = WebView::Application::container_registry();
+    auto id = WebView::ContainerId { .value = container_id };
+    auto* container = registry.container(id);
+    if (!container)
+        return false;
+
+    auto name_bytes = name.to_byte_string();
+    if (container->name != name_bytes) {
+        if (auto result = registry.rename_container(id, move(name_bytes)); result.is_error()) {
+            warnln("Unable to rename container {}: {}", container_id, result.error());
+            return false;
+        }
+    }
+    if (auto result = registry.set_container_appearance(id, color.to_byte_string(), icon.to_byte_string()); result.is_error()) {
+        warnln("Unable to change the appearance of container {}: {}", container_id, result.error());
+        return false;
+    }
+    async_containers_changed(container_descriptions());
+    return true;
+}
+
+Messages::HubServer::RemoveContainerResponse ConnectionFromUI::remove_container(u32 container_id)
+{
+    if (auto result = WebView::Application::the().remove_container({ .value = container_id }); result.is_error()) {
+        warnln("Unable to remove container {}: {}", container_id, result.error());
+        return false;
+    }
+    async_containers_changed(container_descriptions());
+    return true;
 }
 
 void ConnectionFromUI::crash_reports_changed()
