@@ -41,6 +41,8 @@ public:
 
     RefPtr<BrowsingSession> session() const { return m_session.strong_ref(); }
     IsPrivate is_private() const { return m_is_private; }
+    // NB: Kept apart from session(), which is gone once nothing else holds the session.
+    u64 session_id() const { return m_session_id; }
 
     // Every dedicated worker has the agent ID 0.
     Web::HTML::WorkerAgentId agent_id() const { return m_agent_id; }
@@ -128,6 +130,7 @@ private:
     Optional<HTTP::Cookie::PartitionContext> cookie_partition_context_for(URL::URL const&) const;
 
     IsPrivate m_is_private { IsPrivate::No };
+    u64 m_session_id { 0 };
     WeakPtr<BrowsingSession> m_session;
     RequestServerSiteBindings m_request_server_site_bindings;
 
