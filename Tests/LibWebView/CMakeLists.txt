@@ -92,6 +92,7 @@ set(TEST_SOURCES
     TestAutocompleteRanker.cpp
     TestBackgroundNetworking.cpp
     TestCanonicalBrowsingContextGroup.cpp
+    TestContainerRegistry.cpp
     TestCookieJar.cpp
     TestCrashReportDiagnostics.cpp
     TestDNSSettings.cpp
