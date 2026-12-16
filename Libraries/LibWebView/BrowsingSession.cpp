@@ -25,11 +25,14 @@ namespace WebView {
 
 static u64 s_next_id { 1 };
 
-BrowsingSession::BrowsingSession(IsPrivate is_private)
+BrowsingSession::BrowsingSession(SessionKind kind, Optional<ContainerId> container_id)
     : service_worker_registry(make<ServiceWorkerRegistry>(*this))
     , m_id(s_next_id++)
-    , m_is_private(is_private)
+    , m_kind(kind)
+    , m_container_id(container_id)
 {
+    VERIFY((kind == SessionKind::Container) == container_id.has_value());
+    VERIFY(!container_id.has_value() || container_id->value != 0);
 }
 
 bool BrowsingSession::is_known_hsts_host(StringView host) const
@@ -42,13 +45,13 @@ bool BrowsingSession::is_known_hsts_host(StringView host) const
 bool BrowsingSession::may_start_download() const
 {
     // A reset can replace the session before the old windows finish closing.
-    return m_is_private == IsPrivate::No || Application::private_session_if_open().ptr() == this;
+    return m_kind != SessionKind::Private || Application::private_session_if_open().ptr() == this;
 }
 
 void BrowsingSession::remove_browsing_owner()
 {
     VERIFY(m_browsing_owners);
-    if (--m_browsing_owners || m_is_private == IsPrivate::No || !Application::is_initialized())
+    if (--m_browsing_owners || m_kind != SessionKind::Private || !Application::is_initialized())
         return;
 
     m_browsing_has_ended = true;
@@ -57,7 +60,7 @@ void BrowsingSession::remove_browsing_owner()
 
 BrowsingSession::~BrowsingSession()
 {
-    if (m_is_private == IsPrivate::Yes && Application::is_initialized()) {
+    if (m_kind == SessionKind::Private && Application::is_initialized()) {
         RequestServerManager::the().retire_session(*this);
         if (!m_browsing_has_ended)
             Application::the().private_browsing_did_end(*this);
@@ -67,11 +70,11 @@ BrowsingSession::~BrowsingSession()
     IndexedDBRegistry::the().remove_session(m_id);
 }
 
-NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
+NonnullRefPtr<BrowsingSession> BrowsingSession::create(SessionKind kind, Optional<ContainerId> container_id)
 {
-    auto session = adopt_ref(*new BrowsingSession(is_private));
+    auto session = adopt_ref(*new BrowsingSession(kind, container_id));
 
-    if (is_private == IsPrivate::Yes) {
+    if (kind == SessionKind::Private) {
         session->cookie_jar = CookieJar::create(IsPrivate::Yes);
         session->storage_jar = StorageJar::create();
         session->blob_url_store = make<BlobURLStore>();

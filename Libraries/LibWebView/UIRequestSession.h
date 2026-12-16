@@ -34,7 +34,7 @@ public:
         } else if (private_session) {
             m_session = private_session->make_weak_ptr();
         } else {
-            m_standalone_session = BrowsingSession::create(IsPrivate::Yes);
+            m_standalone_session = BrowsingSession::create(SessionKind::Private);
             m_session = m_standalone_session->make_weak_ptr();
         }
     }
