@@ -54,6 +54,7 @@
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowserProcess.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/ContainerRegistry.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/FileDownloader.h>
@@ -307,6 +308,17 @@ public:
     static BrowsingSession& default_session() { return *the().m_default_session; }
 
     static NonnullRefPtr<BrowsingSession> session_for_new_view(IsPrivate);
+
+    static ContainerRegistry& container_registry() { return *the().m_container_registry; }
+
+    // The session of a container, opened when one of its views or requests first needs it. Like a private session,
+    // its views and processes own it, so it closes once the last of them is gone.
+    static ErrorOr<NonnullRefPtr<BrowsingSession>> session_for_container(ContainerId);
+
+    // NB: A new container starts with no data, even under an ID that a damaged registry handed out before.
+    ErrorOr<Container> create_container(ByteString name, ByteString color, ByteString icon);
+    // Wipes everything kept for a container, then forgets it. Its views must be closed first.
+    ErrorOr<void> remove_container(ContainerId);
 
     // Whether the windows and tabs of this run are kept for the next one. A headless run, a browser that WebDriver drives,
     // and one that logs process statistics never join a browser already running on their profile, so they keep none.
@@ -643,8 +655,15 @@ private:
     void finish_current_content_blocker_list_update();
     ErrorOr<NonnullRawPtr<Core::GeolocationProvider>> ensure_geolocation_provider();
     void update_permission_defaults();
+    void apply_permission_defaults(PermissionManager&);
     void update_os_location_authorization();
+    bool os_denies_geolocation() const;
     void schedule_permission_expiry();
+
+    // The container sessions that are open, which are those that views or processes still hold.
+    void for_each_container_session(Function<void(BrowsingSession&)> const&);
+    LexicalPath container_data_root(ContainerId) const;
+    ErrorOr<void> remove_container_files(ContainerId);
 
     void initialize_page_options();
     void initialize_extensions(ProfileOwnership);
@@ -909,6 +928,8 @@ private:
     OwnPtr<DownloadStore> m_download_store;
     RefPtr<BrowsingSession> m_default_session;
     WeakPtr<BrowsingSession> m_private_session;
+    OwnPtr<ContainerRegistry> m_container_registry;
+    HashMap<u32, WeakPtr<BrowsingSession>> m_container_sessions;
     HashMap<int, WeakPtr<BrowsingSession>> m_request_server_client_sessions;
 
     // The RequestServer clients of the UI process itself, which may use the cookies of any site.

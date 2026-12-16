@@ -1871,6 +1871,75 @@ NonnullRefPtr<BrowsingSession> Application::session_for_new_view(IsPrivate is_pr
     return session;
 }
 
+ErrorOr<NonnullRefPtr<BrowsingSession>> Application::session_for_container(ContainerId id)
+{
+    auto& application = the();
+    if (!application.m_container_registry->container(id))
+        return Error::from_string_literal("No such container");
+
+    if (auto open_session = application.m_container_sessions.find(id.value); open_session != application.m_container_sessions.end()) {
+        if (auto session = open_session->value.strong_ref())
+            return session.release_nonnull();
+    }
+
+    auto data_root = application.container_data_root(id);
+    auto session = BrowsingSession::create(SessionKind::Container, id);
+
+    // NB: A container keeps permissions of its own, which start from the same defaults as the default session's.
+    session->permission_manager = PermissionManager::create_for_ordinary_session(LexicalPath::join(data_root.string(), "Permissions.json"sv).string());
+    session->permission_manager->register_observer(*application.m_permission_manager_observer);
+    session->permission_manager->on_deadlines_changed = [] { the().schedule_permission_expiry(); };
+    application.apply_permission_defaults(*session->permission_manager);
+    session->permission_manager->set_os_denies_geolocation(application.os_denies_geolocation());
+
+    TRY(application.populate_persistent_session(*session, data_root));
+
+    application.m_container_sessions.set(id.value, session->make_weak_ptr<BrowsingSession>());
+    application.schedule_permission_expiry();
+    return session;
+}
+
+void Application::for_each_container_session(Function<void(BrowsingSession&)> const& callback)
+{
+    m_container_sessions.remove_all_matching([](auto const&, auto const& session) { return session.is_null(); });
+    for (auto const& [id, weak_session] : m_container_sessions) {
+        if (auto session = weak_session.strong_ref())
+            callback(*session);
+    }
+}
+
+LexicalPath Application::container_data_root(ContainerId id) const
+{
+    return LexicalPath::join(profile().paths().data, "Containers"sv, ByteString::number(id.value));
+}
+
+ErrorOr<void> Application::remove_container_files(ContainerId id)
+{
+    auto data_root = container_data_root(id);
+    if (FileSystem::exists(data_root.string()))
+        TRY(FileSystem::remove(data_root.string(), FileSystem::RecursionMode::Allowed));
+    return {};
+}
+
+ErrorOr<Container> Application::create_container(ByteString name, ByteString color, ByteString icon)
+{
+    auto container = TRY(m_container_registry->create_container(move(name), move(color), move(icon)));
+    TRY(remove_container_files(container.id));
+    return container;
+}
+
+ErrorOr<void> Application::remove_container(ContainerId id)
+{
+    if (!m_container_registry->container(id))
+        return Error::from_string_literal("No such container");
+    if (auto open_session = m_container_sessions.find(id.value); open_session != m_container_sessions.end() && !open_session->value.is_null())
+        return Error::from_string_literal("The container still has open views");
+
+    // NB: Wipe first, so a container that could not be forgotten is at least left empty.
+    TRY(remove_container_files(id));
+    return m_container_registry->remove_container(id);
+}
+
 void Application::did_connect_request_server_client(int client_id, BrowsingSession& session, RequestServer::SiteBinding site_binding)
 {
     m_request_server_client_sessions.set(client_id, session.make_weak_ptr());
@@ -2633,6 +2702,7 @@ ErrorOr<void> Application::launch_services()
         m_tab_discarder = make<TabDiscarder>();
 
     TRY(populate_persistent_session(*m_default_session, LexicalPath { profile().paths().data }));
+    m_container_registry = ContainerRegistry::create(profile().paths().config);
 
     // NB: Extensions hear of the changes of the cookies of this session only.
     m_default_session->cookie_jar->set_on_cookie_change([](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
@@ -3878,22 +3948,28 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
         m_file_downloader.remove_inactive_downloads_created_since(options.since);
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
-        m_default_session->cookie_jar->expire_cookies_accessed_since(options.since);
-        m_default_session->storage_jar->remove_items_accessed_since(options.since);
-        m_default_session->hsts_store->remove_policies_observed_since(options.since);
-        if (auto& store = m_default_session->file_system_store)
-            store->remove_storage_keys_modified_since(options.since);
-        IndexedDBRegistry::the().clear_site_data_since(*m_default_session, options.since);
-        m_default_session->service_worker_registry->clear_site_data_since(options.since);
-
-        if (auto private_session = m_private_session.strong_ref()) {
-            private_session->cookie_jar->expire_cookies_accessed_since(options.since);
-            private_session->storage_jar->remove_items_accessed_since(options.since);
-            private_session->hsts_store->remove_policies_observed_since(options.since);
-            if (auto& store = private_session->file_system_store)
+        auto clear_site_data = [&](BrowsingSession& session) {
+            session.cookie_jar->expire_cookies_accessed_since(options.since);
+            session.storage_jar->remove_items_accessed_since(options.since);
+            session.hsts_store->remove_policies_observed_since(options.since);
+            if (auto& store = session.file_system_store)
                 store->remove_storage_keys_modified_since(options.since);
-            IndexedDBRegistry::the().clear_site_data_since(*private_session, options.since);
-            private_session->service_worker_registry->clear_site_data_since(options.since);
+            IndexedDBRegistry::the().clear_site_data_since(session, options.since);
+            session.service_worker_registry->clear_site_data_since(options.since);
+        };
+
+        clear_site_data(*m_default_session);
+        if (auto private_session = m_private_session.strong_ref())
+            clear_site_data(*private_session);
+
+        // NB: A container that no view has open still keeps its data, so its session is opened just to clear it.
+        for (auto const& container : m_container_registry->containers()) {
+            auto session = session_for_container(container.id);
+            if (session.is_error()) {
+                warnln("Unable to open container '{}' to clear its site data: {}", container.name, session.error());
+                continue;
+            }
+            clear_site_data(*session.value());
         }
     }
 
@@ -4101,6 +4177,9 @@ void Application::schedule_permission_expiry()
     consider(*m_default_session->permission_manager);
     if (auto private_session = m_private_session.strong_ref())
         consider(*private_session->permission_manager);
+    for_each_container_session([&](BrowsingSession& session) {
+        consider(*session.permission_manager);
+    });
 
     if (!deadline.has_value()) {
         if (m_permission_expiry_timer)
@@ -4114,6 +4193,9 @@ void Application::schedule_permission_expiry()
             m_default_session->permission_manager->run_expiry();
             if (auto private_session = m_private_session.strong_ref())
                 private_session->permission_manager->run_expiry();
+            for_each_container_session([](BrowsingSession& session) {
+                session.permission_manager->run_expiry();
+            });
             schedule_permission_expiry();
         });
     }
@@ -4126,10 +4208,18 @@ void Application::permission_settings_changed(Badge<ApplicationSettingsObserver>
     update_permission_defaults();
 }
 
+bool Application::os_denies_geolocation() const
+{
+    return m_geolocation_provider && m_geolocation_provider->authorization() == Core::GeolocationAuthorization::Denied;
+}
+
 void Application::update_os_location_authorization()
 {
-    auto denied = m_geolocation_provider && m_geolocation_provider->authorization() == Core::GeolocationAuthorization::Denied;
+    auto denied = os_denies_geolocation();
     m_default_session->permission_manager->set_os_denies_geolocation(denied);
+    for_each_container_session([&](BrowsingSession& session) {
+        session.permission_manager->set_os_denies_geolocation(denied);
+    });
 }
 
 Core::GeolocationAuthorization Application::geolocation_authorization()
@@ -4144,7 +4234,15 @@ Core::GeolocationAuthorization Application::geolocation_authorization()
 
 void Application::update_permission_defaults()
 {
-    // A private session reads its defaults from the ordinary one.
+    // A private session reads its defaults from the ordinary one, while each container keeps a copy of its own.
+    apply_permission_defaults(*m_default_session->permission_manager);
+    for_each_container_session([&](BrowsingSession& session) {
+        apply_permission_defaults(*session.permission_manager);
+    });
+}
+
+void Application::apply_permission_defaults(PermissionManager& permission_manager)
+{
     for (auto name : Web::Permissions::PERMISSION_NAMES) {
         auto state = [&]() {
             switch (settings().permission_policy(name)) {
@@ -4158,7 +4256,7 @@ void Application::update_permission_defaults()
             VERIFY_NOT_REACHED();
         }();
 
-        m_default_session->permission_manager->set_global_default(name, state);
+        permission_manager.set_global_default(name, state);
     }
 }
 
