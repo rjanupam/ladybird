@@ -378,10 +378,15 @@ Optional<WebView::ViewImplementation&> Application::open_blank_new_tab(Web::HTML
 static_assert(to_underlying(WebView::IsPrivate::No) == 0 && to_underlying(WebView::IsPrivate::Yes) == 1);
 static_assert(sizeof(Web::HTML::ActivateTab) == sizeof(i32) && to_underlying(Web::HTML::ActivateTab::Yes) == 0 && to_underlying(Web::HTML::ActivateTab::No) == 1);
 
-u64 FFI::hub_create_blank_view(View const* source, bool is_private)
+u64 FFI::hub_create_blank_view(View const* source, bool is_private, bool source_opened_tab)
 {
     auto initial_state = source ? source->initial_state_for_related_view() : View::InitialState {};
-    initial_state.is_private = is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
+    auto privacy = is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
+    // NB: A tab that no page opened only starts out like the active view, and does not join its session. A tab that may
+    //     not be private cannot join a private session either.
+    if (!source_opened_tab || initial_state.is_private != privacy)
+        initial_state.session = nullptr;
+    initial_state.is_private = privacy;
     auto* view = Application::the().create_view_for_new_tab(move(initial_state));
     return view ? view->view_id() : 0;
 }
@@ -715,6 +720,8 @@ OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView:
     initial_state.page_host_id = {};
     initial_state.is_tab = false;
     initial_state.extension_sidebar_window = window_id;
+    // NB: The sidebar stays while the window goes through its tabs, so it joins the container of none of them.
+    initial_state.session = nullptr;
     auto* view = create_view_for_new_tab(move(initial_state));
     if (!view)
         return {};
