@@ -1,0 +1,116 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/LexicalPath.h>
+#include <LibCore/Directory.h>
+#include <LibCore/File.h>
+#include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
+#include <LibFileSystem/FileSystem.h>
+#include <LibTest/TestCase.h>
+#include <LibWebView/ContainerRegistry.h>
+
+using namespace WebView;
+
+static ByteString config_directory(StringView name)
+{
+    auto directory = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("test-container-registry-{}-{}", Core::System::getpid(), name)).string();
+    if (FileSystem::exists(directory))
+        MUST(FileSystem::remove(directory, FileSystem::RecursionMode::Allowed));
+    MUST(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
+    return directory;
+}
+
+static void write_registry_file(ByteString const& directory, StringView contents)
+{
+    auto file = MUST(Core::File::open(LexicalPath::join(directory, "Containers.json"sv).string(), Core::File::OpenMode::Write));
+    MUST(file->write_until_depleted(contents.bytes()));
+}
+
+TEST_CASE(containers_outlive_the_registry)
+{
+    auto directory = config_directory("persist"sv);
+    {
+        auto registry = ContainerRegistry::create(directory);
+        EXPECT(registry->containers().is_empty());
+        auto work = MUST(registry->create_container("Work"sv, "red"sv, "briefcase"sv));
+        auto home = MUST(registry->create_container("Home"sv, {}, {}));
+        EXPECT_NE(work.id.value, home.id.value);
+        MUST(registry->rename_container(home.id, "House"sv));
+        MUST(registry->set_container_appearance(home.id, "green"sv, "fence"sv));
+    }
+
+    auto registry = ContainerRegistry::create(directory);
+    EXPECT_EQ(registry->containers().size(), 2u);
+    EXPECT_EQ(registry->containers()[0].name, "Work"sv);
+    EXPECT_EQ(registry->containers()[0].color, "red"sv);
+    EXPECT_EQ(registry->containers()[0].icon, "briefcase"sv);
+    EXPECT_EQ(registry->containers()[1].name, "House"sv);
+    EXPECT_EQ(registry->containers()[1].color, "green"sv);
+    EXPECT_EQ(registry->containers()[1].icon, "fence"sv);
+}
+
+TEST_CASE(an_id_is_never_used_again)
+{
+    auto directory = config_directory("ids"sv);
+    ContainerId removed;
+    {
+        auto registry = ContainerRegistry::create(directory);
+        (void)MUST(registry->create_container("Kept"sv, {}, {}));
+        removed = MUST(registry->create_container("Work"sv, {}, {})).id;
+        MUST(registry->remove_container(removed));
+        EXPECT(!registry->container(removed));
+    }
+
+    // NB: The container with the highest ID is gone from the file, so only the next ID kept there tells of it.
+    auto registry = ContainerRegistry::create(directory);
+    auto again = MUST(registry->create_container("Work"sv, {}, {}));
+    EXPECT(again.id.value > removed.value);
+}
+
+TEST_CASE(refuses_what_makes_no_sense)
+{
+    auto registry = ContainerRegistry::create(config_directory("refuse"sv));
+    EXPECT(registry->create_container({}, {}, {}).is_error());
+    auto container = MUST(registry->create_container("Work"sv, {}, {}));
+    EXPECT(registry->rename_container(container.id, {}).is_error());
+    EXPECT_EQ(registry->container(container.id)->name, "Work"sv);
+
+    ContainerId missing { .value = container.id.value + 1 };
+    EXPECT(registry->rename_container(missing, "Other"sv).is_error());
+    EXPECT(registry->set_container_appearance(missing, {}, {}).is_error());
+    EXPECT(registry->remove_container(missing).is_error());
+    EXPECT_EQ(registry->containers().size(), 1u);
+}
+
+TEST_CASE(a_damaged_file_leaves_no_containers)
+{
+    auto directory = config_directory("damaged"sv);
+    write_registry_file(directory, "{ \"containers\": ["sv);
+    auto registry = ContainerRegistry::create(directory);
+    EXPECT(registry->containers().is_empty());
+    EXPECT(!registry->create_container("Work"sv, {}, {}).is_error());
+}
+
+TEST_CASE(damaged_entries_are_left_out)
+{
+    auto directory = config_directory("entries"sv);
+    write_registry_file(directory, R"~~~({
+        "next_id": 2,
+        "containers": [
+            7,
+            { "id": 0, "name": "Zero" },
+            { "id": 3 },
+            { "id": 4, "name": "" },
+            { "id": 5, "name": "Work" },
+            { "id": 5, "name": "Twice" }
+        ]
+    })~~~"sv);
+    auto registry = ContainerRegistry::create(directory);
+    EXPECT_EQ(registry->containers().size(), 1u);
+    EXPECT_EQ(registry->containers()[0].name, "Work"sv);
+    EXPECT_EQ(MUST(registry->create_container("Next"sv, {}, {})).id.value, 6u);
+}
