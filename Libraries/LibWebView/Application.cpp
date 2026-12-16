@@ -1915,9 +1915,10 @@ LexicalPath Application::container_data_root(ContainerId id) const
 
 ErrorOr<void> Application::remove_container_files(ContainerId id)
 {
-    auto data_root = container_data_root(id);
-    if (FileSystem::exists(data_root.string()))
-        TRY(FileSystem::remove(data_root.string(), FileSystem::RecursionMode::Allowed));
+    for (auto const& root : { container_data_root(id).string(), RequestServerManager::container_cache_root(id) }) {
+        if (FileSystem::exists(root))
+            TRY(FileSystem::remove(root, FileSystem::RecursionMode::Allowed));
+    }
     return {};
 }
 
@@ -1932,8 +1933,20 @@ ErrorOr<void> Application::remove_container(ContainerId id)
 {
     if (!m_container_registry->container(id))
         return Error::from_string_literal("No such container");
-    if (auto open_session = m_container_sessions.find(id.value); open_session != m_container_sessions.end() && !open_session->value.is_null())
-        return Error::from_string_literal("The container still has open views");
+    if (auto open_session = m_container_sessions.find(id.value); open_session != m_container_sessions.end()) {
+        if (auto session = open_session->value.strong_ref()) {
+            auto has_views = false;
+            ViewImplementation::for_each_view([&](ViewImplementation& view) {
+                has_views = &view.session() == session.ptr();
+                return has_views ? IterationDecision::Break : IterationDecision::Continue;
+            });
+            if (has_views)
+                return Error::from_string_literal("The container still has open views");
+
+            // NB: Its RequestServers would otherwise keep writing to the cache that is about to be wiped.
+            m_request_server_manager->retire_instances_of(*session);
+        }
+    }
 
     // NB: Wipe first, so a container that could not be forgotten is at least left empty.
     TRY(remove_container_files(id));
