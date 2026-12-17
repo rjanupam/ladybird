@@ -435,13 +435,22 @@ ByteString RequestServerManager::sites_directory(ByteString const& cache_root)
     return LexicalPath::join(cache_root, "RequestServer"sv, "Sites"sv).string();
 }
 
+// The cache roots of the default session and of every container that has cached anything, open or not.
+Vector<ByteString> RequestServerManager::all_cache_roots() const
+{
+    Vector<ByteString> roots { Application::request_server_options().cache_path };
+    Core::DirIterator iterator(containers_cache_directory(), Core::DirIterator::SkipParentAndBaseDir);
+    while (iterator.has_next())
+        roots.append(iterator.next_full_path());
+    return roots;
+}
+
 // The sites directories of the default session and of every container that has cached anything, open or not.
 Vector<ByteString> RequestServerManager::all_sites_directories() const
 {
-    Vector<ByteString> directories { sites_directory(Application::request_server_options().cache_path) };
-    Core::DirIterator iterator(containers_cache_directory(), Core::DirIterator::SkipParentAndBaseDir);
-    while (iterator.has_next())
-        directories.append(sites_directory(iterator.next_full_path()));
+    Vector<ByteString> directories;
+    for (auto const& cache_root : all_cache_roots())
+        directories.append(sites_directory(cache_root));
     return directories;
 }
 
@@ -449,9 +458,14 @@ Vector<ByteString> RequestServerManager::all_sites_directories() const
 // itself would tell it which other sites the user has visited.
 ByteString RequestServerManager::cache_path_for_site(BrowsingSession const& session, Utf16String const& site) const
 {
+    return cache_path_for_site(cache_root(session), site);
+}
+
+ByteString RequestServerManager::cache_path_for_site(ByteString const& cache_root, Utf16String const& site) const
+{
     auto site_bytes = site.to_byte_string();
     auto digest = MUST(Crypto::Authentication::hmac(Crypto::Hash::HashKind::SHA256, m_site_cache_key, site_bytes.bytes()));
-    return LexicalPath::join(sites_directory(cache_root(session)), encode_hex(digest.bytes())).string();
+    return LexicalPath::join(sites_directory(cache_root), encode_hex(digest.bytes())).string();
 }
 
 ByteBuffer RequestServerManager::load_or_create_site_cache_key() const
@@ -641,21 +655,23 @@ void RequestServerManager::clear_cache_of_site(Utf16String const& site)
     if (!uses_site_request_servers())
         return;
 
-    auto path = cache_path_for_site(site);
-    if (!is_live_cache_path(path)) {
-        auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
-        if (!m_dormant_site_caches.has_value())
-            return;
-        // NB: What could not be removed still counts against the size limit.
-        if (result.is_error() && FileSystem::exists(path))
-            m_dormant_site_caches->set(path, measure_site_cache(path));
-        else
-            m_dormant_site_caches->remove(path);
-        return;
-    }
-    for (auto& instance : m_instances) {
-        if (instance->cache_path() == path)
-            (void)instance->control_client().clear_cache(UnixDateTime::earliest());
+    for (auto const& cache_root : all_cache_roots()) {
+        auto path = cache_path_for_site(cache_root, site);
+        if (!is_live_cache_path(path)) {
+            auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+            if (!m_dormant_site_caches.has_value())
+                continue;
+            // NB: What could not be removed still counts against the size limit.
+            if (result.is_error() && FileSystem::exists(path))
+                m_dormant_site_caches->set(path, measure_site_cache(path));
+            else
+                m_dormant_site_caches->remove(path);
+            continue;
+        }
+        for (auto& instance : m_instances) {
+            if (instance->cache_path() == path)
+                (void)instance->control_client().clear_cache(UnixDateTime::earliest());
+        }
     }
 }
 

@@ -168,8 +168,10 @@ private:
     // that nothing it caches can tell another session which sites it visited.
     ByteString cache_root(BrowsingSession const&) const;
     static ByteString sites_directory(ByteString const& cache_root);
+    Vector<ByteString> all_cache_roots() const;
     Vector<ByteString> all_sites_directories() const;
     ByteString cache_path_for_site(BrowsingSession const&, Utf16String const& site) const;
+    ByteString cache_path_for_site(ByteString const& cache_root, Utf16String const& site) const;
     ByteBuffer load_or_create_site_cache_key() const;
     bool is_live_cache_path(ByteString const&) const;
     Vector<ByteString> dormant_site_cache_paths();
