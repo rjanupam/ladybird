@@ -130,7 +130,7 @@ impl FfiRecordingInputs {
     ) -> crate::painting::record::inputs::UnframedRecordingInputs {
         use crate::painting::force_dark::ForceDarkSettings;
         use crate::painting::record::inputs::{
-            CaretPaint, CaretTarget, DragImageOverlay, FocusedAreaOutline, FocusedTextControlSelection, GridOverlays,
+            CaretPaint, CaretTarget, DragImageOverlay, GridOverlays,
             InspectorHighlight, RecordingInputs, UnframedRecordingInputs, VimHint, VimHints,
         };
 
