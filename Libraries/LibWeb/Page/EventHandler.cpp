@@ -1933,7 +1933,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
 {
     auto line_scroll_distance = line_distance.value_or(arrow_key_scroll_distance);
     auto page_distance = [&](Layout::Node const* scrolling_box) {
-        return max(CSSPixels(1), page_scroll_distance_for_key_input(scrolling_box) * page_fraction);
+        return max(CSSPixels(1), page_scroll_distance_for_key_input(scrolling_box).scaled(page_fraction));
     };
     // The held key keeps the gesture of each box it scrolls in progress until it is released.
     auto hold_scroll_gesture_until_key_release = [&](Compositing::SnapSelectionStrategy::Type intent) {
@@ -2108,7 +2108,9 @@ Vector<GC::Ref<DOM::Element>> EventHandler::navigation_scroll_areas()
     CSSPixelRect viewport { {}, m_navigable->viewport_size() };
     Vector<Area> areas;
     for (auto const& box : boxes) {
-        auto visible_rect = box->get_bounding_client_rect().intersected(viewport);
+        CSSPixelRect box_rect;
+        DOM::RustFFI::rust_dom_element_bounding_client_rect(box.ptr(), &box_rect);
+        auto visible_rect = box_rect.intersected(viewport);
         if (visible_rect.width().to_double() < minimum_navigation_scroll_area_size || visible_rect.height().to_double() < minimum_navigation_scroll_area_size)
             continue;
         areas.append({ box, visible_rect.width().to_double() * visible_rect.height().to_double() });

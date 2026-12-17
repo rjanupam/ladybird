@@ -40,6 +40,13 @@ namespace WebContent {
 static bool focus_takes_text(Web::Page& page);
 static bool pointer_is_locked(Web::Page const& page);
 
+static Web::CSSPixelRect bounding_client_rect(Web::DOM::Element const& element)
+{
+    Web::CSSPixelRect rect;
+    Web::DOM::RustFFI::rust_dom_element_bounding_client_rect(&element, &rect);
+    return rect;
+}
+
 VimMode::VimMode(ConnectionFromClient& connection)
     : m_connection(connection)
 {
@@ -643,7 +650,7 @@ void VimMode::focus_input(Web::Page& page, u32 count)
         auto* element = as_if<Web::DOM::Element>(node);
         if (!element || !is_text_input(*element))
             return Web::TraversalDecision::Continue;
-        auto rect = element->get_bounding_client_rect();
+        auto rect = bounding_client_rect(*element);
         if (!rect.is_empty() && rect.intersects(viewport))
             inputs.append(*element);
         return Web::TraversalDecision::Continue;
@@ -697,7 +704,7 @@ void VimMode::flash_scroll_area(Web::Page& page, Web::DOM::Element& area, size_t
         return;
     auto viewport = visible_viewport(*navigable);
     auto is_viewport = &area == document.document_element();
-    flash(document, is_viewport ? viewport : area.get_bounding_client_rect().intersected(viewport));
+    flash(document, is_viewport ? viewport : bounding_client_rect(area).intersected(viewport));
     auto name = is_viewport ? "the page"_string : describe_element(area);
     send_command(page, "echo"sv, MUST(String::formatted("Scrolling {}   {}/{}", name, index + 1, count)), 1);
 }
@@ -761,7 +768,7 @@ void VimMode::focus_frame(Web::Page& page, bool main_frame, u32 count)
         auto* container = as_if<Web::HTML::NavigableContainer>(node);
         if (!container || !container->content_navigable())
             return Web::TraversalDecision::Continue;
-        auto rect = container->get_bounding_client_rect().intersected(viewport);
+        auto rect = bounding_client_rect(*container).intersected(viewport);
         if (rect.width().to_double() < minimum_frame_width || rect.height().to_double() < minimum_frame_height)
             return Web::TraversalDecision::Continue;
         frames.append({ *container->content_navigable(), container, rect });
@@ -877,7 +884,7 @@ void VimMode::follow_page_link(Web::Page& page, bool forward)
     // NB: A link must show to be the one meant: pages hide copies of their links for small screens and such.
     for (auto pattern : forward ? ReadonlySpan<StringView> { next_page_patterns } : ReadonlySpan<StringView> { previous_page_patterns }) {
         for (auto const& link : links) {
-            auto rect = link->get_bounding_client_rect();
+            auto rect = bounding_client_rect(*link);
             if (rect.is_empty())
                 continue;
             auto label = link->get_attribute("aria-label"_utf16_fly_string);
@@ -929,7 +936,7 @@ void VimMode::enter_hint_mode(Web::Page& page, PageState& state, HintAction acti
         if (action == HintAction::CopyLinkUrl && !is<Web::HTML::HTMLAnchorElement>(*element))
             return Web::TraversalDecision::Continue;
 
-        auto rect = element->get_bounding_client_rect();
+        auto rect = bounding_client_rect(*element);
         auto visible_rect = rect.intersected(viewport);
         if (visible_rect.is_empty())
             return Web::TraversalDecision::Continue;
