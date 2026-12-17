@@ -572,7 +572,8 @@ static Optional<Web::CSSPixelPoint> reachable_point(Web::DOM::Document& document
         { visible_rect.x() + inset_x, visible_rect.y() + inset_y },
     };
     for (auto point : points) {
-        auto const* hit = document.element_from_point(point.x().to_double(), point.y().to_double());
+        auto const* hit_node = Web::DOM::RustFFI::rust_dom_element_from_point(&document, point.x().to_double(), point.y().to_double());
+        auto const* hit = as_if<Web::DOM::Element>(hit_node);
         if (!hit)
             continue;
         if (hit == &element || element.is_shadow_including_inclusive_ancestor_of(*hit))

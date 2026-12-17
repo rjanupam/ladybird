@@ -1966,6 +1966,20 @@ pub fn elements_from_point(
     }
 }
 
+/// The element that elementFromPoint() answers for `document`, for C++.
+///
+/// # Safety
+///
+/// The document must be live, the call must be made on the main thread, and the caller must root the element before
+/// calling into C++.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_from_point(document: &NodeCell, x: f64, y: f64) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let cx = unsafe { crate::dom::bindings::OnMainThreadByContract::new() };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { element_from_point(cx, document, x, y) }
+}
+
 /// Hands `append` each element of what elementsFromPoint() answers for `document`, in order, for WebDriver.
 ///
 /// # Safety
