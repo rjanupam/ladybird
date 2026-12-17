@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/AttributeNames.h>
-#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
@@ -194,7 +193,7 @@ void VimMode::focus_for_user(Web::Page& page, Web::DOM::Element& element)
 {
     if (auto state = m_page_states.get(page.client().id()); state.has_value())
         state->document_focused_by_keys = element.document();
-    Web::HTML::run_focusing_steps(&element);
+    element.document().run_focusing_steps(element);
 }
 
 bool VimMode::is_excluded(Web::Page& page) const
@@ -358,7 +357,7 @@ Optional<Web::EventResult> VimMode::handle_key_down(Web::Page& page, PageState& 
     if (focus_was_taken_by_page(page, state)) {
         if (auto navigable = navigable_for_keys(page); navigable && navigable->active_document()) {
             if (auto focused_area = navigable->active_document()->focused_area())
-                Web::HTML::run_unfocusing_steps(focused_area);
+                navigable->active_document()->run_unfocusing_steps(*focused_area);
         }
     }
 
@@ -369,7 +368,7 @@ Optional<Web::EventResult> VimMode::handle_key_down(Web::Page& page, PageState& 
         reset_pending(state);
         if (auto navigable = navigable_for_keys(page); navigable && navigable->active_document()) {
             if (auto focused_area = navigable->active_document()->focused_area())
-                Web::HTML::run_unfocusing_steps(focused_area);
+                navigable->active_document()->run_unfocusing_steps(*focused_area);
         }
         return Web::EventResult::Handled;
     }
