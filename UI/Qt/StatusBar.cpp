@@ -16,6 +16,7 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Containers.h>
+#include <UI/Qt/ContainersDialog.h>
 #include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Menu.h>
@@ -2115,6 +2116,29 @@ void StatusBar::update_completions()
             rows.append(AK::move(row));
         }
         show_rows(PanelContent::Completions, AK::move(rows), QStringLiteral("Layouts"), completion_footer());
+        return;
+    }
+    case BrowserCommand::Argument::Container: {
+        auto needle = argument.trimmed();
+        Vector<StatusBarRow> rows;
+        for (auto const& container : Containers::the().all()) {
+            auto name = qstring_from_ak_string(container.name);
+            auto match = fuzzy_match(needle, name);
+            if (!needle.isEmpty() && !match.has_value() && !QString::number(container.id).startsWith(needle))
+                continue;
+
+            StatusBarRow row;
+            row.title = name;
+            if (match.has_value())
+                row.title_matches = match->positions;
+            row.detail = qformatted("Container {}", container.id);
+            if (!container.color.is_empty())
+                row.detail = qformatted("{}   ·   {}", row.detail, qstring_from_ak_string(container.color));
+            row.icon = container_icon(container.color);
+            row.text = command_text + ' ' + name;
+            rows.append(AK::move(row));
+        }
+        show_rows(PanelContent::Completions, AK::move(rows), QStringLiteral("Containers"), completion_footer());
         return;
     }
     case BrowserCommand::Argument::None:
