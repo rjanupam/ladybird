@@ -457,6 +457,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             emit url_changed();
         if (previous_state.page_mute_state != view().page_mute_state())
             emit audio_state_changed(tab_index());
+        emit state_changed();
     };
 
     view().on_tab_indicator_change = [this](WebView::TabIndicator indicator, bool visible) {
@@ -466,6 +467,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
             break;
         case WebView::TabIndicator::UsingLocation:
             m_location_edit->set_location_in_use(visible);
+            emit location_in_use_changed();
             break;
         case WebView::TabIndicator::UsingMicrophone:
             m_location_edit->set_microphone_in_use(visible);
@@ -1148,6 +1150,10 @@ bool Tab::hover_text_belongs_on_right(QPoint pointer) const
     // NB: Text on the right returns only when the pointer is clearly away, so it can't flip at the edge of the strip.
     auto text_height = QFontMetrics { m_hover_label->font() }.height() + 2 * HOVER_TEXT_VERTICAL_PADDING;
     auto strip_height = m_hover_text_is_on_right ? 2 * text_height : text_height;
+    // NB: In the vim layout the bar under the page lists the tabs and holds the address, so the link is shown over the
+    //     page's bottom edge instead. It defaults to the right, as that is the side the address leaves it.
+    if (m_window && m_window->tab_widget().is_vim_layout())
+        return !(pointer.y() >= m_view->height() - strip_height && pointer.x() >= m_view->width() / 2);
     return pointer.y() >= m_view->height() - strip_height && pointer.x() < m_view->width() / 2;
 }
 
@@ -1443,6 +1449,8 @@ void Tab::reposition_status_bar_popovers()
         position_zoom_popover(*m_zoom_popover);
     if (m_bookmark_popover && m_bookmark_popover->isVisible())
         position_bookmark_popover();
+    if (m_private_session_popover && m_private_session_popover->isVisible())
+        position_private_session_popover();
 }
 
 // What the popovers about a site hang from: the site settings button, or the field before the button is first shown.
