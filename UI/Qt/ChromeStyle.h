@@ -35,6 +35,8 @@ constexpr inline int LOADING_RING_PERIOD_MS = 900;
 constexpr inline int LOADING_RING_WAITING_PERIOD_MS = 1600;
 
 enum class LoadingRingSize : u8 {
+    // 12 px, for the status bar's list of tabs.
+    Compact,
     // 20 px, reaching 2 px past a tab's favicon slot.
     Favicon,
     // 23 px, filling a toolbar button.

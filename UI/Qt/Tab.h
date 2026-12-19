@@ -218,8 +218,10 @@ signals:
     void title_changed(int id, QString const&);
     void favicon_changed(int id, QIcon const&);
     void audio_state_changed(int id);
+    void location_in_use_changed();
     void capture_in_use_changed();
     void loading_changed();
+    void state_changed();
     void performance_stats_changed();
     void loaded();
     void hovered_link_changed();

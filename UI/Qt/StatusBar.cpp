@@ -7,13 +7,18 @@
 #include <AK/AnyOf.h>
 #include <AK/Function.h>
 #include <AK/QuickSort.h>
+#include <LibWebCommon/HTML/MuteState.h>
 #include <LibWebView/Autocomplete.h>
+#include <LibWebView/TabIndicators.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
+#include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/Containers.h>
 #include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/Icon.h>
+#include <UI/Qt/Menu.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/StatusBar.h>
 #include <UI/Qt/StringUtils.h>
@@ -48,7 +53,6 @@ namespace Ladybird {
 static constexpr int BAR_HEIGHT = 24;
 static constexpr int BAR_HORIZONTAL_MARGIN = 6;
 static constexpr size_t MAX_LOCATION_COMPLETIONS = 10;
-static constexpr size_t MAX_HISTORY = 100;
 
 static constexpr int PANEL_RADIUS = 10;
 static constexpr int PANEL_PADDING = 4;
@@ -447,6 +451,11 @@ static constexpr int TAB_MAX_TITLE_WIDTH = 150;
 static constexpr int TAB_PADDING = 8;
 static constexpr int TAB_GAP = 2;
 static constexpr int TAB_OVERFLOW_WIDTH = 30;
+static constexpr int TAB_STATE_ICON_SIZE = 12;
+static constexpr int TAB_STATE_ICON_GAP = 3;
+static constexpr int TAB_LOADING_INDICATOR_WIDTH = 14;
+static constexpr int TAB_ATTENTION_INDICATOR_WIDTH = 8;
+static constexpr qreal TAB_ATTENTION_DOT_RADIUS = 2.5;
 
 // The accent, a little of it over the bar, so the current tab stands out without taking over the bar.
 static QColor current_tab_fill(Theme::ChromeColors const& chrome)
@@ -455,6 +464,22 @@ static QColor current_tab_fill(Theme::ChromeColors const& chrome)
     auto const& bar = chrome.toolbar;
     auto mix = [](int bar_channel, int accent_channel) { return (bar_channel * 7 + accent_channel * 3) / 10; };
     return QColor(mix(bar.red(), accent.red()), mix(bar.green(), accent.green()), mix(bar.blue(), accent.blue()));
+}
+
+static QIcon pin_icon(QColor color)
+{
+    QPixmap pixmap(16, 16);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(8, 8);
+    painter.rotate(45);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawRoundedRect(QRectF(-2.5, -5.5, 5, 5.5), 1.5, 1.5);
+    painter.setPen(QPen(color, 1.25, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(QPointF(0, 0), QPointF(0, 5.5));
+    return QIcon(pixmap);
 }
 
 // The window's tabs as tmux lists its windows: a number and a title each, with the current one raised. Where they don't
@@ -473,6 +498,10 @@ public:
     {
         // NB: The list is no place to move the window from, as the window would take its clicks for a drag.
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        m_loading_animation = new QTimer(this);
+        m_loading_animation->setInterval(16);
+        connect(m_loading_animation, &QTimer::timeout, this, [this] { update(); });
+        update_style();
     }
 
     void refresh()
@@ -483,6 +512,19 @@ public:
             m_first_tab = {};
         }
         updateGeometry();
+        update_loading_animation();
+        update();
+    }
+
+    void update_style()
+    {
+        auto const& chrome = Theme::chrome(*this);
+        m_audio_icon = create_chrome_icon(ChromeIcon::Volume, chrome.muted);
+        m_muted_audio_icon = create_chrome_icon(ChromeIcon::VolumeMuted, chrome.muted);
+        m_location_icon = create_chrome_icon(ChromeIcon::Location, Theme::accent());
+        m_microphone_icon = create_chrome_icon(ChromeIcon::Microphone, Theme::accent());
+        m_camera_icon = create_chrome_icon(ChromeIcon::Camera, Theme::accent());
+        m_pinned_icon = pin_icon(chrome.muted);
         update();
     }
 
@@ -521,9 +563,12 @@ protected:
             auto* tab = m_tab_widget.tab(segment.index);
             if (!tab)
                 continue;
+            auto states = state_of(segment.index);
             auto is_current = segment.index == m_tab_widget.current_index();
             // NB: The current tab is a block of the bar's whole height, as vim's tab line shows it.
             auto rect = segment.rect;
+            painter.save();
+            painter.setClipRect(rect);
             if (is_current)
                 painter.fillRect(rect, current_tab_fill(chrome));
 
@@ -535,18 +580,68 @@ protected:
             painter.drawText(QPoint(x, baseline), number);
             x += number_width + 5;
 
-            // NB: A tab that loads is marked by a dot, as its favicon would spin on the tab strip.
-            if (tab->is_loading()) {
+            // NB: A loading tab spins in the place a favicon's loading ring takes on the tab strip, so it reads as the
+            //     same state, not as a dot that is easy to miss.
+            if (states.loading || states.unloaded) {
+                auto center = QPointF(x + TAB_LOADING_INDICATOR_WIDTH / 2.0, QRectF(rect).center().y());
+                if (states.loading) {
+                    ChromeStyle::paint_loading_ring(painter, Theme::chrome_palette(*this), center, ChromeStyle::LoadingRingSize::Compact,
+                        states.waiting_for_response ? ChromeStyle::LoadingPhase::WaitingForResponse : ChromeStyle::LoadingPhase::Receiving);
+                } else {
+                    painter.save();
+                    painter.setBrush(Qt::NoBrush);
+                    painter.setPen(QPen(chrome.muted, 1.5));
+                    painter.drawEllipse(center, 4.0, 4.0);
+                    painter.restore();
+                }
+                x += TAB_LOADING_INDICATOR_WIDTH;
+            }
+
+            if (states.needs_attention) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(Theme::accent());
-                painter.drawEllipse(QPointF(x + 2, baseline - (cap_height / 2)), 2.5, 2.5);
-                x += 9;
+                painter.drawEllipse(QPointF(x + TAB_ATTENTION_INDICATOR_WIDTH / 2.0, QRectF(rect).center().y()), TAB_ATTENTION_DOT_RADIUS, TAB_ATTENTION_DOT_RADIUS);
+                x += TAB_ATTENTION_INDICATOR_WIDTH;
+            }
+
+            auto icons_width = state_icons_width(states);
+            auto title_right = rect.right() - TAB_PADDING;
+            if (icons_width > 0) {
+                auto icon_x = rect.right() - TAB_PADDING - icons_width + 1;
+                auto icon_y = rect.top() + (rect.height() - TAB_STATE_ICON_SIZE) / 2;
+                auto draw_icon = [&](QIcon const& icon) {
+                    icon.paint(&painter, QRect(icon_x, icon_y, TAB_STATE_ICON_SIZE, TAB_STATE_ICON_SIZE));
+                    icon_x += TAB_STATE_ICON_SIZE + TAB_STATE_ICON_GAP;
+                };
+                if (states.pinned)
+                    draw_icon(m_pinned_icon);
+                if (states.shows_audio)
+                    draw_icon(states.audio_muted ? m_muted_audio_icon : m_audio_icon);
+                if (states.using_location)
+                    draw_icon(m_location_icon);
+                if (states.using_microphone)
+                    draw_icon(m_microphone_icon);
+                if (states.using_camera)
+                    draw_icon(m_camera_icon);
+                title_right -= icons_width + TAB_STATE_ICON_GAP;
             }
 
             painter.setFont(tab_font);
             painter.setPen(is_current ? chrome.text : chrome.muted);
-            auto title_width = rect.right() - TAB_PADDING - x + 1;
-            painter.drawText(QPoint(x, baseline), QFontMetrics(tab_font).elidedText(title_of(segment.index), Qt::ElideRight, title_width));
+            auto title_width = title_right - x + 1;
+            if (title_width > 0)
+                painter.drawText(QPoint(x, baseline), QFontMetrics(tab_font).elidedText(title_of(segment.index), Qt::ElideRight, title_width));
+
+            // NB: A tab in a container carries the same stripe of the container's colour as it does on the tab strip.
+            if (auto container_id = tab->container_id(); container_id.has_value()) {
+                auto stripe_width = rect.width() - 2 * TAB_PADDING;
+                if (stripe_width > 0) {
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(Containers::color_of(*container_id));
+                    painter.drawRoundedRect(QRectF(rect.left() + TAB_PADDING, rect.bottom() - 2.5, stripe_width, 2.5), 1.25, 1.25);
+                }
+            }
+            painter.restore();
         }
 
         painter.setFont(key_font(11));
@@ -555,6 +650,36 @@ protected:
             painter.drawText(QRect(0, 0, TAB_OVERFLOW_WIDTH, height()), Qt::AlignCenter, QStringLiteral("‹%1").arg(layout.hidden_before));
         if (layout.hidden_after > 0)
             painter.drawText(QRect(layout.end, 0, TAB_OVERFLOW_WIDTH, height()), Qt::AlignCenter, QStringLiteral("%1›").arg(layout.hidden_after));
+    }
+
+    virtual void showEvent(QShowEvent* event) override
+    {
+        QWidget::showEvent(event);
+        update_loading_animation();
+    }
+
+    virtual void hideEvent(QHideEvent* event) override
+    {
+        QWidget::hideEvent(event);
+        update_loading_animation();
+    }
+
+    virtual void contextMenuEvent(QContextMenuEvent* event) override
+    {
+        auto* window = as_if<BrowserWindow>(this->window());
+        if (auto index = segment_at(event->pos()); index.has_value()) {
+            if (auto* tab = m_tab_widget.tab(*index); tab && tab->context_menu()) {
+                event->accept();
+                execute_context_menu(*tab->context_menu(), event->globalPos());
+                return;
+            }
+        }
+        if (window) {
+            event->accept();
+            window->show_window_context_menu(event->globalPos());
+            return;
+        }
+        QWidget::contextMenuEvent(event);
     }
 
     virtual void mousePressEvent(QMouseEvent* event) override
@@ -581,11 +706,15 @@ protected:
             event->ignore();
             return;
         }
-        event->accept();
-        if (event->button() == Qt::LeftButton)
+        if (event->button() == Qt::LeftButton) {
+            event->accept();
             window->activate_tab(*index);
-        else if (event->button() == Qt::MiddleButton)
+        } else if (event->button() == Qt::MiddleButton) {
+            event->accept();
             window->request_to_close_tab(*index);
+        } else {
+            event->ignore();
+        }
     }
 
     virtual void wheelEvent(QWheelEvent* event) override
@@ -606,6 +735,77 @@ protected:
     }
 
 private:
+    struct TabState {
+        bool loading { false };
+        bool waiting_for_response { false };
+        bool unloaded { false };
+        bool pinned { false };
+        bool needs_attention { false };
+        bool shows_audio { false };
+        bool audio_muted { false };
+        bool using_location { false };
+        bool using_microphone { false };
+        bool using_camera { false };
+    };
+
+    TabState state_of(int index) const
+    {
+        TabState state;
+        auto* tab = m_tab_widget.tab(index);
+        if (!tab)
+            return state;
+
+        state.loading = tab->is_loading();
+        state.waiting_for_response = tab->is_waiting_for_response();
+        state.unloaded = !tab->is_loaded();
+        state.pinned = tab->is_pinned();
+        state.needs_attention = tab->needs_attention() && index != m_tab_widget.current_index();
+        if (!tab->is_loaded())
+            return state;
+
+        auto const& view = tab->view();
+        state.audio_muted = view.page_mute_state() == Web::HTML::MuteState::Muted;
+        state.shows_audio = state.audio_muted || view.tab_indicator_visible(WebView::TabIndicator::PlayingAudio);
+        state.using_location = view.tab_indicator_visible(WebView::TabIndicator::UsingLocation);
+        state.using_microphone = view.tab_indicator_visible(WebView::TabIndicator::UsingMicrophone);
+        state.using_camera = view.tab_indicator_visible(WebView::TabIndicator::UsingCamera);
+        return state;
+    }
+
+    static int state_icons_width(TabState const& state)
+    {
+        int count = 0;
+        if (state.pinned)
+            ++count;
+        if (state.shows_audio)
+            ++count;
+        if (state.using_location)
+            ++count;
+        if (state.using_microphone)
+            ++count;
+        if (state.using_camera)
+            ++count;
+        if (count == 0)
+            return 0;
+        return count * TAB_STATE_ICON_SIZE + (count - 1) * TAB_STATE_ICON_GAP;
+    }
+
+    // The spinner only needs repainting while a tab loads and the list can be seen.
+    void update_loading_animation()
+    {
+        bool any_tab_loading = false;
+        for (int i = 0; i < m_tab_widget.count() && !any_tab_loading; ++i) {
+            if (auto* tab = m_tab_widget.tab(i))
+                any_tab_loading = tab->is_loading();
+        }
+
+        auto should_run = any_tab_loading && isVisible();
+        if (should_run && !m_loading_animation->isActive())
+            m_loading_animation->start();
+        else if (!should_run && m_loading_animation->isActive())
+            m_loading_animation->stop();
+    }
+
     void scroll_to(int first_tab)
     {
         m_first_tab = clamp(first_tab, 0, max(0, m_tab_widget.count() - 1));
@@ -634,12 +834,17 @@ private:
 
     int natural_width(int index) const
     {
-        auto* tab = m_tab_widget.tab(index);
+        auto states = state_of(index);
         auto number_font = key_font(12);
         number_font.setWeight(QFont::Bold);
         auto width = 2 * TAB_PADDING + QFontMetrics(number_font).horizontalAdvance(QString::number(index + 1)) + 5;
-        if (tab && tab->is_loading())
-            width += 9;
+        if (states.loading || states.unloaded)
+            width += TAB_LOADING_INDICATOR_WIDTH;
+        if (states.needs_attention)
+            width += TAB_ATTENTION_INDICATOR_WIDTH;
+        auto icons_width = state_icons_width(states);
+        if (icons_width > 0)
+            width += TAB_STATE_ICON_GAP + icons_width;
         // NB: Text elides when it has exactly its own width, so it is given a little more.
         return width + min(QFontMetrics(font()).horizontalAdvance(title_of(index)) + 2, TAB_MAX_TITLE_WIDTH);
     }
@@ -729,6 +934,13 @@ private:
     Optional<int> m_first_tab;
     int m_followed_tab { -1 };
     int m_wheel_delta { 0 };
+    QTimer* m_loading_animation { nullptr };
+    QIcon m_audio_icon;
+    QIcon m_muted_audio_icon;
+    QIcon m_location_icon;
+    QIcon m_microphone_icon;
+    QIcon m_camera_icon;
+    QIcon m_pinned_icon;
 };
 
 // The bar
@@ -739,6 +951,11 @@ static QLabel* make_label(QWidget* parent)
     label->setTextFormat(Qt::PlainText);
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     return label;
+}
+
+static QString command_line_placeholder()
+{
+    return QStringLiteral("open, tabopen, tab, help… or an address");
 }
 
 static constexpr int BUTTON_HEIGHT = 20;
@@ -981,7 +1198,7 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
     m_command_line->setObjectName("LadybirdStatusBarCommandLine");
     m_command_line->setFrame(false);
     m_command_line->setAccessibleName("Command line");
-    m_command_line->setPlaceholderText("open, tabopen, tab, help… or an address");
+    m_command_line->setPlaceholderText(command_line_placeholder());
     m_command_line->installEventFilter(this);
     command_layout->addWidget(m_command_line, 1);
     m_command_row->hide();
@@ -989,7 +1206,6 @@ StatusBar::StatusBar(TabWidget& tab_widget, QWidget* parent)
 
     connect(m_command_line, &QLineEdit::textEdited, this, [this] {
         m_typed_text = m_command_line->text();
-        m_history_index = {};
         if (m_search_mode) {
             // The page highlights the matches as the search is typed.
             m_search_query = m_typed_text;
@@ -1043,7 +1259,12 @@ void StatusBar::set_tab(Tab* tab)
 
     if (m_command_line_open)
         close_command_line();
-    m_search_query = {};
+    if (!m_search_query.isEmpty()) {
+        m_search_query = {};
+        if (m_tab && m_tab->is_loaded())
+            m_tab->view().find_in_page_end();
+    }
+    m_tabs_need_fit = true;
 
     for (auto const& connection : m_tab_connections)
         disconnect(connection);
@@ -1059,10 +1280,15 @@ void StatusBar::set_tab(Tab* tab)
             update_key_hints();
         }));
         m_tab_connections.append(connect(current_tab, &Tab::loading_changed, this, update));
+        m_tab_connections.append(connect(current_tab, &Tab::state_changed, this, update));
         m_tab_connections.append(connect(current_tab, &Tab::find_result_changed, this, update));
         m_tab_connections.append(connect(current_tab, &Tab::url_changed, this, [this] {
             // NB: A search is of the page it was made on.
-            m_search_query = {};
+            if (!m_search_query.isEmpty()) {
+                m_search_query = {};
+                if (m_tab && m_tab->is_loaded())
+                    m_tab->view().find_in_page_end();
+            }
             update_status();
         }));
         m_tab_connections.append(connect(&m_tab->view().reset_zoom_action(), &QAction::changed, this, update));
@@ -1074,11 +1300,18 @@ void StatusBar::set_tab(Tab* tab)
 void StatusBar::update_visibility(bool chrome_visible)
 {
     m_chrome_visible = chrome_visible;
-    auto show = chrome_visible && (Application::settings().appearance().show_status_bar || m_command_line_open || is_vim_layout());
+    auto vim_layout = is_vim_layout();
+    // NB: The vim layout is the page and the bar, so the bar stays in the window's chrome. When a page takes the screen
+    //     for itself, the bar comes back only for the command line, so the page can still be navigated from it.
+    auto show = (chrome_visible && (Application::settings().appearance().show_status_bar || vim_layout || m_command_line_open))
+        || (vim_layout && m_command_line_open);
     // NB: The layout may have changed, which changes what the bar shows.
     update_status();
-    if (show == !isHidden())
+    if (show == !isHidden()) {
+        if (m_tab && m_tab->is_loaded())
+            m_tab->update_hover_label();
         return;
+    }
     setVisible(show);
     if (!show)
         hide_rows();
@@ -1100,6 +1333,7 @@ void StatusBar::browsing_behavior_changed()
 
 void StatusBar::tabs_changed()
 {
+    m_tabs_need_fit = true;
     // NB: The tab bar counts the tab once the change is done.
     QTimer::singleShot(0, this, [this] { update_status(); });
 }
@@ -1111,7 +1345,7 @@ bool StatusBar::is_vim_layout() const
 
 bool StatusBar::shows_hovered_links() const
 {
-    return isVisible();
+    return isVisible() && !is_vim_layout();
 }
 
 void StatusBar::show_message(QString const& message)
@@ -1180,6 +1414,16 @@ void StatusBar::update_status()
     auto* tab = m_tab && m_tab->is_loaded() ? m_tab.data() : nullptr;
     auto* window = tab ? tab->browser_window() : nullptr;
     auto vim_layout = is_vim_layout();
+    if (vim_layout != m_was_vim_layout) {
+        // NB: The bar's search belongs to the bar, so it ends with the layout that shows it.
+        if (!m_search_query.isEmpty()) {
+            m_search_query = {};
+            if (tab)
+                tab->view().find_in_page_end();
+        }
+        m_was_vim_layout = vim_layout;
+        m_tabs_need_fit = true;
+    }
 
     // The mode
     auto mode = tab ? tab->vim_mode() : WebView::VimKeysMode::Normal;
@@ -1205,7 +1449,8 @@ void StatusBar::update_status()
         m_message_label->setText(m_message);
         m_message_label->setToolTip(m_message);
         message_palette.setColor(QPalette::WindowText, chrome.text);
-    } else if (tab && !tab->hovered_link().isEmpty()) {
+    } else if (tab && !vim_layout && !tab->hovered_link().isEmpty()) {
+        // NB: In the vim layout the page shows the hovered link above the bar, where it doesn't cover the page.
         m_message_label->setText(tab->hovered_link());
         m_message_label->setToolTip(tab->hovered_link());
         message_palette.setColor(QPalette::WindowText, chrome.text);
@@ -1312,12 +1557,20 @@ void StatusBar::update_status()
 
     // In the vim layout, the bar lists the tabs between the mode and the address.
     m_tabs->setVisible(vim_layout);
-    if (vim_layout)
-        fit_tabs();
+    if (vim_layout) {
+        auto room = room_for_tabs();
+        if (m_tabs_need_fit || room != m_last_fit_room) {
+            fit_tabs();
+            m_tabs_need_fit = false;
+        }
+    } else {
+        m_tabs_need_fit = true;
+        m_last_fit_room = -1;
+    }
 }
 
 // The tabs take the room the rest of the bar leaves them, short of the least room the address keeps.
-void StatusBar::fit_tabs()
+int StatusBar::room_for_tabs() const
 {
     auto* status_layout = m_status_row->layout();
     auto spacing = status_layout->spacing();
@@ -1331,12 +1584,20 @@ void StatusBar::fit_tabs()
     }
     // The spacing between the tabs and the address, and the address's least room.
     room -= spacing;
-    room -= min(m_address_layout->sizeHint().width(), MIN_ADDRESS_WIDTH);
+    // NB: The address keeps its least room whatever its text is, so the tabs don't move as the address or a link under
+    //     the pointer grows or shrinks.
+    room -= MIN_ADDRESS_WIDTH;
+    return room;
+}
 
+void StatusBar::fit_tabs()
+{
+    auto room = room_for_tabs();
     // NB: The current tab keeps its room, even where the address then has less than its least.
     auto tabs_width = max(m_tabs->minimumSizeHint().width(), min(room, m_tabs->sizeHint().width()));
     m_tabs->setFixedWidth(tabs_width);
     m_tabs->refresh();
+    m_last_fit_room = room;
 }
 
 void StatusBar::update_style()
@@ -1385,6 +1646,8 @@ void StatusBar::update_style()
     m_command_line->setPalette(line_palette);
     m_command_line->setFont(title_font());
 
+    m_tabs->update_style();
+    m_tabs_need_fit = true;
     update_status();
     update();
     m_panel->update();
@@ -1420,8 +1683,10 @@ void StatusBar::changeEvent(QEvent* event)
 void StatusBar::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    if (is_vim_layout())
+    if (is_vim_layout()) {
+        m_tabs_need_fit = true;
         update_status();
+    }
     position_panel();
     m_reposition_popovers_timer->start();
 }
@@ -1453,7 +1718,6 @@ void StatusBar::open_command_line(QString const& text)
     m_command_row->show();
     m_command_line->setText(text);
     m_typed_text = text;
-    m_history_index = {};
 
     // The argument, such as the address that "open" starts with, is selected, so typing replaces it.
     auto space = text.indexOf(' ');
@@ -1480,13 +1744,18 @@ bool StatusBar::clear_search()
 
 void StatusBar::open_search()
 {
+    if (!m_search_query.isEmpty() && m_tab && m_tab->is_loaded())
+        m_tab->view().find_in_page_end();
     m_search_mode = true;
     m_search_query = {};
     set_chip(*m_prompt_label, Chip::Search);
     m_command_line->setPlaceholderText("Find in page   ·   Enter keeps it for n and N   ·   Esc clears it");
     open_command_line({});
-    if (!m_command_line_open)
+    if (!m_command_line_open) {
         m_search_mode = false;
+        set_chip(*m_prompt_label, Chip::Command);
+        m_command_line->setPlaceholderText(command_line_placeholder());
+    }
 }
 
 void StatusBar::close_command_line()
@@ -1513,7 +1782,7 @@ void StatusBar::close_command_line()
     if (m_search_mode) {
         m_search_mode = false;
         set_chip(*m_prompt_label, Chip::Command);
-        m_command_line->setPlaceholderText("open, tabopen, tab, help… or an address");
+        m_command_line->setPlaceholderText(command_line_placeholder());
     }
     update_visibility(m_chrome_visible);
     update_status();
@@ -1586,14 +1855,10 @@ bool StatusBar::eventFilter(QObject* watched, QEvent* event)
     case Qt::Key_Down:
         if (selectable)
             select_completion(+1);
-        else
-            step_through_history(+1);
         return true;
     case Qt::Key_Up:
         if (selectable)
             select_completion(-1);
-        else
-            step_through_history(-1);
         return true;
     case Qt::Key_Backspace:
         // NB: Deleting the last character leaves the command line, as in vim.
@@ -1699,6 +1964,8 @@ void StatusBar::update_completions()
             hide_rows();
             return;
         }
+        // NB: The rows of the last query are not of this query, and its worker may take a while.
+        hide_rows();
         if (!m_suggestion_provider) {
             auto is_private = m_tab && m_tab->browser_window() ? m_tab->browser_window()->is_private() : WebView::IsPrivate::No;
             m_suggestion_provider = make<SuggestionProvider>(is_private);
@@ -1961,22 +2228,6 @@ void StatusBar::select_completion(int offset)
     m_command_line->setText(m_rows[index].text);
 }
 
-void StatusBar::step_through_history(int offset)
-{
-    if (m_history.is_empty())
-        return;
-    auto count = static_cast<int>(m_history.size());
-    int index = m_history_index.has_value() ? static_cast<int>(*m_history_index) : count;
-    index = clamp(index + offset, 0, count);
-    if (index == count) {
-        m_history_index = {};
-        m_command_line->setText(m_typed_text);
-        return;
-    }
-    m_history_index = static_cast<size_t>(index);
-    m_command_line->setText(m_history[index]);
-}
-
 void StatusBar::run_command_line()
 {
     if (m_search_mode) {
@@ -1995,11 +2246,6 @@ void StatusBar::run_command_line()
     close_command_line();
     if (text.isEmpty() || !tab || !tab->is_loaded())
         return;
-
-    m_history.remove_all_matching([&](auto const& entry) { return entry == text; });
-    m_history.append(text);
-    if (m_history.size() > MAX_HISTORY)
-        m_history.remove(0);
 
     auto space = text.indexOf(' ');
     auto name = space < 0 ? text : text.left(space);

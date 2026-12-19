@@ -85,7 +85,8 @@ public:
     // Ends the search, and its highlights. Returns whether there was one.
     bool clear_search();
 
-    // Whether the bar shows the link under the pointer, so the page need not.
+    // Whether the bar shows the link under the pointer, so the page need not. The vim layout leaves links to the page,
+    // which shows them over its own bottom edge, above the bar.
     bool shows_hovered_links() const;
 
     // A note shown in place of the address for a moment, such as the area the vim keys now scroll.
@@ -121,6 +122,7 @@ private:
     };
 
     void update_status();
+    int room_for_tabs() const;
     void fit_tabs();
     void update_style();
     bool is_vim_layout() const;
@@ -135,7 +137,6 @@ private:
     void hide_rows();
     void position_panel();
     void select_completion(int offset);
-    void step_through_history(int offset);
     void run_command_line();
     void set_suggestions_over_page(bool);
 
@@ -180,12 +181,15 @@ private:
     OwnPtr<SuggestionProvider> m_suggestion_provider;
     u64 m_suggestion_query_id { 0 };
 
-    Vector<QString> m_history;
-    Optional<size_t> m_history_index;
-
     QString m_message;
     QTimer* m_message_timer { nullptr };
     QPointer<Tab> m_tab_with_suggestions_over_page;
+    // The tab list takes its room from the rest of the bar, so it is laid out again when what it holds or its room
+    // changes, rather than on every update of the address or a hovered link.
+    bool m_tabs_need_fit { true };
+    int m_last_fit_room { -1 };
+    // The search is shown and stepped through by the bar only in the vim layout.
+    bool m_was_vim_layout { false };
 };
 
 }

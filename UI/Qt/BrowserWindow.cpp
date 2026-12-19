@@ -1151,9 +1151,14 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
     QObject::connect(tab, &Tab::audio_state_changed, this, &BrowserWindow::tab_audio_state_changed);
     QObject::connect(tab, &Tab::capture_in_use_changed, this, [this] {
         m_tabs_container->tab_bar()->update_capture_indicators();
+        m_tabs_container->status_bar().tabs_changed();
+    });
+    QObject::connect(tab, &Tab::location_in_use_changed, this, [this] {
+        m_tabs_container->status_bar().tabs_changed();
     });
     QObject::connect(tab, &Tab::loading_changed, this, [this] {
         m_tabs_container->tab_bar()->update_loading_ring_animation();
+        m_tabs_container->status_bar().tabs_changed();
     });
 
     if (tab->is_loaded())
@@ -1679,6 +1684,7 @@ void BrowserWindow::pinned_state_changed(Tab& tab)
             dbgln("Unable to record the tab's pin in the session store: {}", result.error());
     }
     update_tab_close_button(tab);
+    m_tabs_container->status_bar().tabs_changed();
     m_tabs_container->update_tab_layout();
 }
 
@@ -2078,6 +2084,7 @@ void BrowserWindow::tab_audio_state_changed(int index)
     if (index < 0)
         return;
     update_tab_audio_button(*m_tabs_container->tab(index));
+    m_tabs_container->status_bar().tabs_changed();
 }
 
 // The tab is shown playing audio, muted or not, while the view shows it playing audio. A muted tab keeps its button, as

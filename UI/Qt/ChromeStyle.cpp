@@ -2606,12 +2606,15 @@ void paint_tab_badge_frame(QPainter& painter, QWidget const& badge)
 // ring follows the same clock, so the rings on screen turn in step.
 // NB: The radii are to the middle of the 1.5 px line, so the ring's outer edge is 0.75 px further out.
 static constexpr qreal LOADING_RING_LINE_WIDTH = 1.5;
+static constexpr qreal COMPACT_LOADING_RING_RADIUS = 5.0;
 static constexpr qreal FAVICON_LOADING_RING_RADIUS = 9.25;
 static constexpr qreal TOOLBAR_BUTTON_LOADING_RING_RADIUS = 10.75;
 
 static QRectF loading_ring_rect(QPointF center, LoadingRingSize size)
 {
-    auto radius = size == LoadingRingSize::Favicon ? FAVICON_LOADING_RING_RADIUS : TOOLBAR_BUTTON_LOADING_RING_RADIUS;
+    auto radius = size == LoadingRingSize::Compact ? COMPACT_LOADING_RING_RADIUS
+        : size == LoadingRingSize::Favicon                ? FAVICON_LOADING_RING_RADIUS
+                                                          : TOOLBAR_BUTTON_LOADING_RING_RADIUS;
     return { center.x() - radius, center.y() - radius, 2 * radius, 2 * radius };
 }
 
