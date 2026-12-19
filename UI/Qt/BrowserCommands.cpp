@@ -9,8 +9,10 @@
 #include <LibWebView/Omnibox.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserCommands.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/Containers.h>
 #include <UI/Qt/StatusBar.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
@@ -18,6 +20,7 @@
 #include <UI/Qt/WebContentView.h>
 
 #include <QAction>
+#include <QPoint>
 
 namespace Ladybird {
 
@@ -35,6 +38,7 @@ static constexpr StringView s_tab_vim[] = { "Vomnibar.activateTabSelection"sv };
 static constexpr StringView s_command_line_vim[] = { "commandLine"sv };
 static constexpr StringView s_back_vim[] = { "goBack"sv };
 static constexpr StringView s_forward_vim[] = { "goForward"sv };
+static constexpr StringView s_home_aliases[] = { "start"sv };
 static constexpr StringView s_reload_aliases[] = { "r"sv };
 static constexpr StringView s_reload_vim[] = { "reload"sv };
 static constexpr StringView s_reload_hard_aliases[] = { "reload!"sv, "r!"sv };
@@ -67,6 +71,25 @@ static constexpr StringView s_zoom_out_vim[] = { "zoomOut"sv };
 static constexpr StringView s_zoom_reset_vim[] = { "zoomReset"sv };
 static constexpr StringView s_new_window_aliases[] = { "window"sv, "winopen"sv };
 static constexpr StringView s_private_window_aliases[] = { "private"sv };
+static constexpr StringView s_close_window_aliases[] = { "close-win"sv };
+static constexpr StringView s_open_file_aliases[] = { "file"sv };
+static constexpr StringView s_search_tabs_aliases[] = { "all-tabs"sv };
+static constexpr StringView s_view_source_aliases[] = { "source"sv, "src"sv };
+static constexpr StringView s_devtools_aliases[] = { "inspector"sv };
+static constexpr StringView s_task_manager_aliases[] = { "tasks"sv };
+static constexpr StringView s_bookmark_aliases[] = { "bm"sv };
+static constexpr StringView s_bookmark_all_aliases[] = { "mark-all"sv };
+static constexpr StringView s_bookmark_bar_aliases[] = { "bookmarks-bar"sv };
+static constexpr StringView s_clear_data_aliases[] = { "clear-browsing-data"sv };
+static constexpr StringView s_report_issue_aliases[] = { "report"sv };
+static constexpr StringView s_mute_aliases[] = { "mute-tab"sv };
+static constexpr StringView s_unload_aliases[] = { "unload-tab"sv };
+static constexpr StringView s_close_other_tabs_aliases[] = { "close-others"sv };
+static constexpr StringView s_close_following_tabs_aliases[] = { "close-after"sv };
+static constexpr StringView s_move_to_new_window_aliases[] = { "detach"sv };
+static constexpr StringView s_containers_aliases[] = { "manage-containers"sv };
+static constexpr StringView s_container_tab_aliases[] = { "new-container-tab"sv };
+static constexpr StringView s_reopen_in_container_aliases[] = { "reopen-container"sv };
 static constexpr StringView s_layout_vim[] = { "setLayout"sv };
 static constexpr StringView s_status_bar_vim[] = { "toggleStatusBar"sv };
 static constexpr StringView s_help_aliases[] = { "?"sv, "h"sv };
@@ -83,20 +106,32 @@ static constexpr BrowserCommand s_commands[] = {
     { "command-line"sv, {}, s_command_line_vim, "Open the command line"sv, Argument::None, false },
     { "back"sv, {}, s_back_vim, "Go back in history"sv },
     { "forward"sv, {}, s_forward_vim, "Go forward in history"sv },
+    { "home"sv, s_home_aliases, {}, "Go to the home page"sv },
     { "reload"sv, s_reload_aliases, s_reload_vim, "Reload the page"sv },
     { "reload-hard"sv, s_reload_hard_aliases, {}, "Reload the page without the cache"sv },
     { "stop"sv, {}, {}, "Stop loading the page"sv },
     { "new-tab"sv, {}, s_new_tab_vim, "Open a new tab"sv },
+    { "container-tab"sv, s_container_tab_aliases, {}, "Open a new tab in a container"sv, Argument::Container },
+    { "containers"sv, s_containers_aliases, {}, "Manage the containers"sv },
     { "close"sv, s_close_aliases, s_close_vim, "Close this tab"sv },
+    { "close-window"sv, s_close_window_aliases, {}, "Close this window"sv },
     { "restore"sv, s_restore_aliases, s_restore_vim, "Reopen the last closed tab"sv },
+    { "open-file"sv, s_open_file_aliases, {}, "Open a file"sv },
+    { "search-tabs"sv, s_search_tabs_aliases, {}, "Search the window's tabs"sv },
     { "next-tab"sv, s_next_tab_aliases, s_next_tab_vim, "Go to the next tab"sv },
     { "previous-tab"sv, s_previous_tab_aliases, s_previous_tab_vim, "Go to the previous tab"sv },
     { "first-tab"sv, {}, s_first_tab_vim, "Go to the first tab"sv },
     { "last-tab"sv, {}, s_last_tab_vim, "Go to the last tab"sv },
     { "duplicate"sv, s_duplicate_aliases, s_duplicate_vim, "Duplicate this tab"sv },
+    { "reopen-in-container"sv, s_reopen_in_container_aliases, {}, "Reopen this page in a container"sv, Argument::Container },
     { "move-tab-left"sv, {}, s_move_left_vim, "Move this tab to the left"sv },
     { "move-tab-right"sv, {}, s_move_right_vim, "Move this tab to the right"sv },
     { "pin"sv, {}, s_pin_vim, "Pin or unpin this tab"sv },
+    { "mute"sv, s_mute_aliases, {}, "Mute or unmute this tab"sv },
+    { "unload"sv, s_unload_aliases, {}, "Unload this tab"sv },
+    { "close-other-tabs"sv, s_close_other_tabs_aliases, {}, "Close the other tabs"sv },
+    { "close-following-tabs"sv, s_close_following_tabs_aliases, {}, "Close the tabs after this one"sv },
+    { "move-to-new-window"sv, s_move_to_new_window_aliases, {}, "Move this tab to a new window"sv },
     { "copy-url"sv, s_copy_url_aliases, s_copy_url_vim, "Copy the address of this page"sv },
     { "copy-text"sv, {}, s_copy_text_vim, "Copy text"sv, Argument::Text, false },
     { "find"sv, s_find_aliases, s_find_vim, "Find in page"sv },
@@ -110,8 +145,17 @@ static constexpr BrowserCommand s_commands[] = {
     { "private-window"sv, s_private_window_aliases, {}, "Open a new private window"sv },
     { "settings"sv, {}, {}, "Open the settings"sv },
     { "downloads"sv, {}, {}, "Open the downloads"sv },
+    { "extensions"sv, {}, {}, "Open the extensions"sv },
     { "history"sv, {}, {}, "Open the history"sv },
     { "bookmarks"sv, {}, {}, "Open the bookmarks"sv },
+    { "bookmark"sv, s_bookmark_aliases, {}, "Add or remove a bookmark for this page"sv },
+    { "bookmark-all"sv, s_bookmark_all_aliases, {}, "Bookmark all the open tabs"sv },
+    { "bookmark-bar"sv, s_bookmark_bar_aliases, {}, "Show or hide the bookmarks bar"sv },
+    { "clear-data"sv, s_clear_data_aliases, {}, "Open the clear browsing data settings"sv },
+    { "view-source"sv, s_view_source_aliases, {}, "View the page source"sv },
+    { "devtools"sv, s_devtools_aliases, {}, "Enable or disable DevTools"sv },
+    { "task-manager"sv, s_task_manager_aliases, {}, "Open the task manager"sv },
+    { "report-issue"sv, s_report_issue_aliases, {}, "Report an issue with this website"sv },
     { "sidebar"sv, {}, {}, "Show or hide the sidebar"sv },
     { "layout"sv, {}, s_layout_vim, "Switch the layout: top, side, sidebar or vim"sv, Argument::Layout },
     { "statusbar"sv, {}, s_status_bar_vim, "Show or hide the status bar"sv },
@@ -233,6 +277,29 @@ static Optional<int> find_tab_index(BrowserWindow& window, StringView argument)
     return {};
 }
 
+static Optional<u32> find_container_id(StringView text)
+{
+    auto argument = text.trim_whitespace();
+    if (argument.is_empty())
+        return {};
+    if (auto id = argument.to_number<u32>(); id.has_value() && Containers::the().find(*id))
+        return *id;
+
+    auto needle = qstring_from_ak_string(argument);
+    Optional<u32> match;
+    for (auto const& container : Containers::the().all()) {
+        auto name = qstring_from_ak_string(container.name);
+        if (name.compare(needle, Qt::CaseInsensitive) == 0)
+            return container.id;
+        if (name.contains(needle, Qt::CaseInsensitive)) {
+            if (match.has_value())
+                return {};
+            match = container.id;
+        }
+    }
+    return match;
+}
+
 bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 count, Optional<WebView::OmniboxDestinationKind> destination_kind)
 {
     auto const* command = find_browser_command(name);
@@ -254,6 +321,10 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
     auto open_command_line = [&](QString const& text) {
         if (window)
             window->tab_widget().status_bar().open_command_line(text);
+    };
+    auto show_message = [&](QString const& message) {
+        if (window)
+            window->tab_widget().status_bar().show_message(message);
     };
     auto current_url = [&] {
         return qstring_from_ak_string(tab.url().serialize());
@@ -318,6 +389,8 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
             trigger(application.navigate_forward_action());
         else
             tab.view().traverse_the_history_by_delta(static_cast<int>(min(count, 100u)));
+    } else if (command_name == "home"sv) {
+        trigger(application.navigate_home_action());
     } else if (command_name == "reload"sv) {
         trigger(argument == "hard"sv ? application.reload_bypassing_cache_action() : application.reload_action());
     } else if (command_name == "reload-hard"sv) {
@@ -327,9 +400,37 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
             tab.view().stop_loading();
     } else if (command_name == "new-tab"sv) {
         trigger(application.new_tab_action());
+    } else if (command_name == "container-tab"sv) {
+        if (!window)
+            return true;
+        if (window->is_private() == WebView::IsPrivate::Yes) {
+            show_message(QStringLiteral("Containers are not available in private windows"));
+            return true;
+        }
+        if (argument.bytes_as_string_view().trim_whitespace().is_empty()) {
+            open_command_line(QStringLiteral("container-tab "));
+            return true;
+        }
+        auto container_id = find_container_id(argument.bytes_as_string_view());
+        if (!container_id.has_value()) {
+            show_message(qformatted("No container named '{}'", qstring_from_ak_string(argument.bytes_as_string_view().trim_whitespace())));
+            return true;
+        }
+        window->open_new_tab(BrowserWindow::TabLocation::after_current_tab(), *container_id);
+    } else if (command_name == "containers"sv) {
+        if (window && window->is_private() == WebView::IsPrivate::Yes)
+            show_message(QStringLiteral("Containers are not available in private windows"));
+        else
+            application.show_containers_dialog(window);
     } else if (command_name == "close"sv) {
         if (window)
             window->request_to_close_tab(window->tab_index(&tab));
+    } else if (command_name == "close-window"sv) {
+        trigger(application.close_current_window_action());
+    } else if (command_name == "open-file"sv) {
+        trigger(application.open_file_action());
+    } else if (command_name == "search-tabs"sv) {
+        trigger(application.search_tabs_action());
     } else if (command_name == "restore"sv) {
         repeat([&] { trigger(application.reopen_recently_closed_tab_action()); });
     } else if (command_name == "next-tab"sv) {
@@ -346,6 +447,23 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
     } else if (command_name == "duplicate"sv) {
         if (window)
             window->duplicate_tab(tab);
+    } else if (command_name == "reopen-in-container"sv) {
+        if (!window)
+            return true;
+        if (window->is_private() == WebView::IsPrivate::Yes) {
+            show_message(QStringLiteral("Containers are not available in private windows"));
+            return true;
+        }
+        if (argument.bytes_as_string_view().trim_whitespace().is_empty()) {
+            open_command_line(QStringLiteral("reopen-in-container "));
+            return true;
+        }
+        auto container_id = find_container_id(argument.bytes_as_string_view());
+        if (!container_id.has_value()) {
+            show_message(qformatted("No container named '{}'", qstring_from_ak_string(argument.bytes_as_string_view().trim_whitespace())));
+            return true;
+        }
+        window->new_tab_in_picked_container(tab.url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab(), *container_id);
     } else if (command_name == "move-tab-left"sv) {
         move_tab(-static_cast<int>(min(count, 100u)));
     } else if (command_name == "move-tab-right"sv) {
@@ -356,6 +474,37 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
                 window->unpin_tab(tab);
             else
                 window->pin_tab(tab);
+        }
+    } else if (command_name == "mute"sv) {
+        if (tab.is_loaded())
+            tab.view().toggle_page_mute_state();
+    } else if (command_name == "unload"sv) {
+        if (window)
+            window->unload_tab(tab);
+    } else if (command_name == "close-other-tabs"sv) {
+        if (window) {
+            auto current_index = window->tab_index(&tab);
+            for (int i = window->tab_count() - 1; i >= 0; --i) {
+                if (i == current_index)
+                    continue;
+                auto* other_tab = window->tab_at(i);
+                if (other_tab && !other_tab->is_pinned())
+                    window->request_to_close_tab(i);
+            }
+        }
+    } else if (command_name == "close-following-tabs"sv) {
+        if (window) {
+            auto current_index = window->tab_index(&tab);
+            for (int i = window->tab_count() - 1; i > current_index; --i) {
+                auto* other_tab = window->tab_at(i);
+                if (other_tab && !other_tab->is_pinned())
+                    window->request_to_close_tab(i);
+            }
+        }
+    } else if (command_name == "move-to-new-window"sv) {
+        if (window && window->tab_count() > 1) {
+            if (auto index = window->tab_index(&tab); index >= 0)
+                window->detach_tab_to_new_window(index, window->mapToGlobal(QPoint(window->width() / 4, window->height() / 4)));
         }
     } else if (command_name == "copy-url"sv) {
         application.set_clipboard_text(tab.url().serialize());
@@ -394,12 +543,30 @@ bool run_browser_command(Tab& tab, StringView name, String const& argument, u32 
         trigger(application.open_settings_action());
     } else if (command_name == "downloads"sv) {
         trigger(application.open_downloads_action());
+    } else if (command_name == "extensions"sv) {
+        trigger(application.open_extensions_action());
     } else if (command_name == "history"sv) {
         if (window)
             window->new_tab_from_url(URL::about_history(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
     } else if (command_name == "bookmarks"sv) {
         if (window)
             window->new_tab_from_url(URL::about_bookmarks(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
+    } else if (command_name == "bookmark"sv) {
+        trigger(Application::bookmarks().toggle_bookmark_action());
+    } else if (command_name == "bookmark-all"sv) {
+        trigger(Application::bookmarks().bookmark_all_tabs_action());
+    } else if (command_name == "bookmark-bar"sv) {
+        trigger(Application::bookmarks().toggle_bookmark_bar_action());
+    } else if (command_name == "clear-data"sv) {
+        trigger(application.clear_browsing_data_action());
+    } else if (command_name == "view-source"sv) {
+        trigger(application.view_source_action());
+    } else if (command_name == "devtools"sv) {
+        trigger(application.toggle_devtools_action());
+    } else if (command_name == "task-manager"sv) {
+        trigger(application.open_task_manager_action());
+    } else if (command_name == "report-issue"sv) {
+        trigger(application.report_website_issue_action());
     } else if (command_name == "sidebar"sv) {
         if (window)
             window->toggle_sidebar();

@@ -38,6 +38,8 @@ struct BrowserCommand {
         Binding,
         // One of the window's layouts.
         Layout,
+        // One of the containers kept in the profile.
+        Container,
     };
     Argument argument { Argument::None };
     // Whether the command line lists it. Some commands are only for the vim keys.
