@@ -35,6 +35,8 @@ constexpr inline int LOADING_RING_PERIOD_MS = 900;
 constexpr inline int LOADING_RING_WAITING_PERIOD_MS = 1600;
 
 enum class LoadingRingSize : u8 {
+    // 12 px, for the status bar's list of tabs.
+    Compact,
     // 20 px, reaching 2 px past a tab's favicon slot.
     Favicon,
     // 23 px, filling a toolbar button.
@@ -156,7 +158,7 @@ void paint_control_frame(QPainter&, QAbstractButton const&, ControlFrameStyle = 
 void paint_tab_badge_frame(QPainter&, QWidget const&);
 void paint_focus_ring(QPainter&, QRectF const&, qreal radius);
 
-void paint_loading_ring(QPainter&, QPalette const&, QPointF center, LoadingRingSize, LoadingPhase = LoadingPhase::Receiving);
+void paint_loading_ring(QPainter&, QPalette const&, QPointF center, LoadingRingSize, LoadingPhase = LoadingPhase::Receiving, Optional<QColor> color = {}, Optional<QColor> track_color = {});
 // A dashed ring where a favicon's loading ring would be, for a tab that isn't loaded, such as one that was unloaded.
 void paint_unloaded_ring(QPainter&, QPalette const&, QPointF center);
 // The loading ring's track, with an arc for the progress made, from 0 to 1, clockwise from twelve o'clock.

@@ -2779,12 +2779,15 @@ void paint_tab_badge_frame(QPainter& painter, QWidget const& badge)
 // ring follows the same clock, so the rings on screen turn in step.
 // NB: The radii are to the middle of the 1.5 px line, so the ring's outer edge is 0.75 px further out.
 static constexpr qreal LOADING_RING_LINE_WIDTH = 1.5;
+static constexpr qreal COMPACT_LOADING_RING_RADIUS = 5.0;
 static constexpr qreal FAVICON_LOADING_RING_RADIUS = 9.25;
 static constexpr qreal TOOLBAR_BUTTON_LOADING_RING_RADIUS = 10.75;
 
 static QRectF loading_ring_rect(QPointF center, LoadingRingSize size)
 {
-    auto radius = size == LoadingRingSize::Favicon ? FAVICON_LOADING_RING_RADIUS : TOOLBAR_BUTTON_LOADING_RING_RADIUS;
+    auto radius = size == LoadingRingSize::Compact ? COMPACT_LOADING_RING_RADIUS
+        : size == LoadingRingSize::Favicon                ? FAVICON_LOADING_RING_RADIUS
+                                                          : TOOLBAR_BUTTON_LOADING_RING_RADIUS;
     return { center.x() - radius, center.y() - radius, 2 * radius, 2 * radius };
 }
 
@@ -2824,7 +2827,7 @@ void paint_unloaded_ring(QPainter& painter, QPalette const& palette, QPointF cen
     painter.restore();
 }
 
-void paint_loading_ring(QPainter& painter, QPalette const& palette, QPointF center, LoadingRingSize size, LoadingPhase loading_phase)
+void paint_loading_ring(QPainter& painter, QPalette const& palette, QPointF center, LoadingRingSize size, LoadingPhase loading_phase, Optional<QColor> color, Optional<QColor> track_color)
 {
     static QElapsedTimer clock;
     if (!clock.isValid())
@@ -2840,7 +2843,7 @@ void paint_loading_ring(QPainter& painter, QPalette const& palette, QPointF cent
     if (loading_phase == LoadingPhase::WaitingForResponse && !SystemAppearance::prefers_reduced_motion())
         painter.setOpacity(painter.opacity() * 0.5);
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(Theme::chrome(palette).separator, LOADING_RING_LINE_WIDTH));
+    painter.setPen(QPen(track_color.value_or(Theme::chrome(palette).separator), LOADING_RING_LINE_WIDTH));
     painter.drawEllipse(ring_rect);
 
     // NB: Qt's angles are in sixteenths of a degree, counterclockwise from three o'clock. The arc is a quarter of the ring
@@ -2849,7 +2852,7 @@ void paint_loading_ring(QPainter& painter, QPalette const& palette, QPointF cent
     auto start_angle = reduce_motion ? 90 * 16 : qRound((90.0 - (phase * 360.0)) * 16);
     if (reduce_motion)
         painter.setOpacity(painter.opacity() * (0.35 + (0.65 * (0.5 + (0.5 * qCos(phase * 2 * M_PI))))));
-    painter.setPen(QPen(Theme::accent(), LOADING_RING_LINE_WIDTH, Qt::SolidLine, Qt::RoundCap));
+    painter.setPen(QPen(color.value_or(Theme::accent()), LOADING_RING_LINE_WIDTH, Qt::SolidLine, Qt::RoundCap));
     painter.drawArc(ring_rect, start_angle, -90 * 16);
     painter.restore();
 }
