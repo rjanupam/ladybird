@@ -597,15 +597,15 @@ void Application::create_history_actions()
     history_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
 #endif
 
-    auto* clear_data_action = add_menu_action(*m_history_menu, "Clear Browsing Data…"sv, [this]() {
+    m_clear_browsing_data_action = add_menu_action(*m_history_menu, "Clear Browsing Data…"sv, [this]() {
         auto url = URL::about_settings();
         url.set_fragment("clearBrowsingData"sv);
         activate_or_open_tab_with_url(url);
     });
 #if defined(AK_OS_MACOS)
-    clear_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backspace));
+    m_clear_browsing_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backspace));
 #else
-    clear_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete));
+    m_clear_browsing_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete));
 #endif
 
     add_history_navigation_actions(*m_history_menu, *m_navigate_back_action, *m_navigate_forward_action, *m_navigate_home_action);

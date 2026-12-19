@@ -226,10 +226,15 @@ public:
     QAction* new_private_window_action() const { return m_new_private_window_action; }
     QAction* reopen_recently_closed_tab_action() const { return m_reopen_recently_closed_tab_action; }
     QAction* search_tabs_action() const { return m_search_tabs_action; }
+    QAction* close_current_window_action() const { return m_close_current_window_action; }
+    QAction* open_file_action() const { return m_open_file_action; }
 
     QAction* open_settings_action() const { return m_open_settings_action; }
     QAction* open_downloads_action() const { return m_open_downloads_action; }
     QAction* view_source_action() const { return m_view_source_action; }
+    QAction* toggle_devtools_action() const { return m_toggle_devtools_action; }
+    QAction* open_task_manager_action() const { return m_open_task_manager_action; }
+    QAction* clear_browsing_data_action() const { return m_clear_browsing_data_action; }
 
     QAction* navigate_back_action() const { return m_navigate_back_action; }
     QAction* navigate_forward_action() const { return m_navigate_forward_action; }
@@ -473,6 +478,7 @@ private:
     QAction* m_reload_action { nullptr };
     QAction* m_reload_bypassing_cache_action { nullptr };
     QAction* m_stop_action { nullptr };
+    QAction* m_clear_browsing_data_action { nullptr };
 
     QAction* m_focus_location_action { nullptr };
     QAction* m_move_focus_action { nullptr };
