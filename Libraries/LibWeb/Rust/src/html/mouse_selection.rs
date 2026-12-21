@@ -1834,9 +1834,9 @@ fn chrome_metrics(zoom_level: f64) -> FfiChromeMetrics {
     FfiChromeMetrics {
         scroll_thumb_min_length: scaled(24),
         scroll_thumb_padding_thin: scaled(2),
-        scroll_thumb_thickness_thin: scaled(7),
-        scroll_thumb_thickness: scaled(11),
-        scroll_gutter_thickness: scaled(15),
+        scroll_thumb_thickness_thin: scaled(3),
+        scroll_thumb_thickness: scaled(8),
+        scroll_gutter_thickness: scaled(12),
         resize_gripper_size: scaled(12),
         resize_gripper_padding: scaled(2),
     }
