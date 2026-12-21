@@ -632,7 +632,6 @@ pub(crate) fn scrollbar_presented_by_frame(
             gutter_rect: scrollbar.gutter_rect,
             thumb_rect: scrollbar.thumb_rect,
             thumb_color: command.thumb_color,
-            thumb_outline_color: command.thumb_outline_color,
             track_color: command.track_color.with_alpha(track_alpha_faded_in_by_expansion as u8),
             opacity: scrollbar.opacity,
         };
@@ -650,7 +649,6 @@ pub(crate) fn scrollbar_presented_by_frame(
         gutter_rect: command.gutter_rect.to_float(),
         thumb_rect: thumb_rect_kept_inside_track(thumb_rect, command.track_rect, command.vertical).to_float(),
         thumb_color: command.thumb_color,
-        thumb_outline_color: command.thumb_outline_color,
         track_color: command.track_color,
         opacity: 1.0,
     }
@@ -662,7 +660,6 @@ pub struct PresentedScrollbar {
     pub gutter_rect: FloatRect,
     pub thumb_rect: FloatRect,
     pub thumb_color: Color,
-    pub thumb_outline_color: Color,
     pub track_color: Color,
     pub opacity: f32,
 }
@@ -702,8 +699,6 @@ fn paint_scrollbar<Painter: ReplayPainter + ?Sized>(painter: &mut Painter, scrol
         ..color_paint(scrollbar.thumb_color, opacity, ShouldAntiAlias::Yes)
     };
     painter.fill(&thumb_shape, &paint);
-    let paint = color_paint(scrollbar.thumb_outline_color, opacity, ShouldAntiAlias::Yes);
-    painter.stroke(&thumb_shape, &plain_stroke(1.0), &paint);
 }
 
 /// The scrollbar with nothing to paint but `part`.

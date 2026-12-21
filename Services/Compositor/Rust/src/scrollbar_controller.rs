@@ -301,7 +301,7 @@ impl ScrollbarController {
             ) else {
                 continue;
             };
-            let presented_scrollbar_rect = if self.expansion(i) > 0.0 {
+            let presented_scrollbar_rect = if includes_hidden_scrollbars || self.expansion(i) > 0.0 {
                 scrollbar.expanded_gutter_rect
             } else {
                 scrollbar.track_rect
