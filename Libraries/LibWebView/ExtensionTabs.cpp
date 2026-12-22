@@ -280,6 +280,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .opener_tab_id = placement.opener_tab_id,
         .index = placement.index,
         .window_id = placement.window_id,
+        .container = view.session().container_id().value_or({ .value = 0 }).value,
         .active = placement.active && !state.discarded,
         .focused = placement.active && !state.discarded && placement.window_id == FFI::web_extensions_window_model_focused_window(&window_model()),
         .pinned = state.pinned,
@@ -311,7 +312,7 @@ static Optional<ExtensionTab> tab_of(ViewImplementation const& view)
     return tab_of(view, *placement);
 }
 
-static Vector<ExtensionTab> placed_tabs()
+Vector<ExtensionTab> placed_tabs()
 {
     auto views = placed_tab_views();
     Vector<ExtensionTab> tabs;

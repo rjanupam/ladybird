@@ -826,7 +826,7 @@ impl Item {
     }
 
     fn cookie_store_id(&self) -> &'static str {
-        cookies::store_id(self.private_session.is_some())
+        cookies::session_store_id(self.private_session.is_some())
     }
 
     fn final_url(&self) -> &str {

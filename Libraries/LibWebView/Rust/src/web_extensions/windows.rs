@@ -291,7 +291,7 @@ impl TabAccess {
                     }
                 };
                 if let Some(store) = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty()) {
-                    if tab_id.is_some() && store != super::cookies::store_id(is_private) {
+                    if tab_id.is_some() && store != super::cookies::session_store_id(is_private) {
                         return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
                     }
                     self.check_cookie_store(store, is_private)?;
