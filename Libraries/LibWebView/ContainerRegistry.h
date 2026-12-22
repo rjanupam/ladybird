@@ -11,6 +11,7 @@
 #include <AK/Function.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
+#include <AK/Span.h>
 #include <AK/Types.h>
 #include <AK/Vector.h>
 #include <LibWebView/BrowsingSession.h>
@@ -36,6 +37,7 @@ enum class ContainerChange : u8 {
     Created,
     Updated,
     SitesChanged,
+    Moved,
     Removed,
 };
 
@@ -57,8 +59,9 @@ public:
     // NB: A new container takes an ID no container had before, so a container removed and made again under the
     // same name never shows up as the old one to anything that still holds the old ID.
     ErrorOr<Container> create_container(ByteString name, ByteString color, ByteString icon);
-    ErrorOr<void> rename_container(ContainerId, ByteString name);
-    ErrorOr<void> set_container_appearance(ContainerId, ByteString color, ByteString icon);
+    ErrorOr<void> update_container(ContainerId, ByteString name, ByteString color, ByteString icon);
+    // Moves the containers, in the order given, to the position among the others, or to the end.
+    ErrorOr<void> move_containers(ReadonlySpan<ContainerId>, Optional<size_t> position);
     ErrorOr<void> remove_container(ContainerId);
 
     // NB: As in Firefox, a site is one exact host, on any port. Subdomains often are different services, which the user

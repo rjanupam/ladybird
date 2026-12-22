@@ -13,6 +13,7 @@ pub mod bookmarks;
 pub mod browser_settings;
 pub mod commands;
 pub mod content_scripts;
+pub mod contextual_identities;
 pub mod cookies;
 pub mod dns;
 pub mod downloads;

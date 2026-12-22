@@ -41,6 +41,7 @@ if (BUILD_TESTING AND NOT WIN32)
         ladybird_python_test(test-webdriver-graphical-picture-in-picture.py ARGS $<TARGET_FILE:WebDriver>)
         ladybird_python_test(test-webdriver-graphical-pointer-actions.py ARGS $<TARGET_FILE:WebDriver>)
         ladybird_python_test(test-container-sites.py ARGS $<TARGET_FILE:ladybird>)
+        ladybird_python_test(test-extension-containers.py ARGS $<TARGET_FILE:ladybird>)
         ladybird_python_test(test-extension-tab-from-private-window.py ARGS $<TARGET_FILE:ladybird>)
     endif()
 

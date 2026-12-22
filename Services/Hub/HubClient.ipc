@@ -70,6 +70,7 @@ struct WebView::WindowRequest {
     Optional<bool> focused;
     Optional<WebView::WindowState> state;
     bool is_popup;
+    Optional<u32> container_id;
     Optional<i32> left;
     Optional<i32> top;
     Optional<i32> width;

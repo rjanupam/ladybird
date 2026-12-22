@@ -87,6 +87,8 @@ struct WindowRequest {
     Optional<bool> focused;
     Optional<WindowState> state;
     bool is_popup { false };
+    // The container that OpenWindow opens new tabs in.
+    Optional<u32> container_id;
     Optional<i32> left;
     Optional<i32> top;
     Optional<i32> width;
@@ -129,6 +131,9 @@ WEBVIEW_API Optional<u64> window_id_of(ViewImplementation const&);
 WEBVIEW_API Optional<u64> window_key_of(u64 window_id);
 // The window that has the focus, if one has.
 Optional<u64> focused_window();
+
+// Closes the tab as the UI does once its pages may close.
+void close_tab(ViewImplementation&);
 
 // The UI reported one of its windows. Returns whether the Hub took the report.
 WEBVIEW_API bool window_did_report(WindowReport const&);

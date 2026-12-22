@@ -43,6 +43,7 @@
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionContextualIdentities.h>
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionIdentity.h>
@@ -2095,6 +2096,11 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
     if (namespace_name == "cookies"sv) {
         ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        return;
+    }
+
+    if (namespace_name == "contextualIdentities"sv) {
+        ExtensionContextualIdentities::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;
     }
 

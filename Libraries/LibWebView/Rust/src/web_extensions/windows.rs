@@ -237,9 +237,6 @@ impl TabAccess {
                 if incognito == Some(true) && !self.private_browsing_allowed {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
-                if optional_string(object, "cookieStoreId")?.is_some_and(|id| id != "firefox-default") {
-                    return Err("Contextual identities are currently disabled".to_owned());
-                }
                 if optional_string(object, "titlePreface")?.is_some() {
                     return Err("titlePreface is not supported".to_owned());
                 }
@@ -266,9 +263,20 @@ impl TabAccess {
                             return Err("`incognito` property must match the incognito state of tab".to_owned());
                         }
                         is_private = tab.incognito;
+                        // NB: A tab stays in its container.
+                        if self
+                            .requested_container(object, is_private)?
+                            .is_some_and(|container| container != tab.container)
+                        {
+                            return Err(
+                                "`tabId` may not be used in conjunction with the `cookieStoreId` of another tab"
+                                    .to_owned(),
+                            );
+                        }
                         Some(id)
                     }
                 };
+                let container = self.requested_container(object, is_private)?;
                 if tab_id.is_some() && !urls.is_empty() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
                 }
@@ -291,6 +299,7 @@ impl TabAccess {
                         is_popup,
                         bounds,
                         is_private,
+                        container: container.unwrap_or(0),
                     }));
                 }
                 if urls.len() > 1
@@ -308,6 +317,7 @@ impl TabAccess {
                     source_tab: None,
                     opens_window: true,
                     placement: None,
+                    container,
                 })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/update

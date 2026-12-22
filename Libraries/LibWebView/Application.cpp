@@ -66,6 +66,7 @@
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionContextualIdentities.h>
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionIdentity.h>
@@ -2092,6 +2093,8 @@ ErrorOr<NonnullRefPtr<BrowsingSession>> Application::session_for_container(Conta
     auto& application = the();
     if (!application.m_container_registry->container(id))
         return Error::from_string_literal("No such container");
+    if (application.m_container_removals.contains(id.value))
+        return Error::from_string_literal("The container is being removed");
 
     if (auto open_session = application.m_container_sessions.find(id.value); open_session != application.m_container_sessions.end()) {
         if (auto session = open_session->value.strong_ref())
@@ -2120,7 +2123,7 @@ ErrorOr<NonnullRefPtr<BrowsingSession>> Application::session_for_container(Conta
 
 void Application::with_permissions_of_container(ContainerId id, Function<void(PermissionManager&)> const& callback)
 {
-    if (!m_container_registry->container(id))
+    if (!m_container_registry->container(id) || m_container_removals.contains(id.value))
         return;
     if (auto open_session = m_container_sessions.find(id.value); open_session != m_container_sessions.end()) {
         if (auto session = open_session->value.strong_ref()) {
@@ -2161,8 +2164,11 @@ static void notify_settings_pages(Function<void(SettingsUI&)> const& callback)
     });
 }
 
-void Application::containers_did_change(ContainerChange, Container const&)
+void Application::containers_did_change(ContainerChange change, Container const& container)
 {
+    // NB: A run that opens in a container of its own makes the container before it has any extensions.
+    if (m_extension_registry)
+        ExtensionContextualIdentities::container_did_change(change, container);
     notify_settings_pages([](SettingsUI& settings_ui) { settings_ui.containers_changed({}); });
 }
 
@@ -2227,8 +2233,16 @@ void Application::did_close_view_of_container(Badge<ViewImplementation>, Browsin
 {
     // NB: Deferred, as the view is still on its way out, and whatever closed it may open another view of the container
     //     before the event loop comes back around.
-    Core::deferred_invoke([weak_session = session.make_weak_ptr<BrowsingSession>()] {
+    Core::deferred_invoke([weak_session = session.make_weak_ptr<BrowsingSession>(), id = session.container_id()] {
         auto session = weak_session.strong_ref();
+        if (id.has_value() && (!session || !the().container_has_views(*session))) {
+            if (auto removals = the().m_container_removals.take(id->value); removals.has_value()) {
+                auto result = the().remove_container(*id);
+                for (auto& on_done : *removals)
+                    on_done(result.is_error() ? ErrorOr<void> { Error::copy(result.error()) } : ErrorOr<void> {});
+                return;
+            }
+        }
         if (!session || session == the().m_container_session_of_run || the().container_has_views(*session))
             return;
         // NB: Anything of the session that still needs the network, such as a service worker, gets a RequestServer
@@ -2271,6 +2285,32 @@ ErrorOr<void> Application::remove_container(ContainerId id)
     // NB: Wipe first, so a container that could not be forgotten is at least left empty.
     TRY(remove_container_files(id));
     return m_container_registry->remove_container(id);
+}
+
+void Application::close_and_remove_container(ContainerId id, Function<void(ErrorOr<void>)> on_done)
+{
+    if (auto removals = m_container_removals.get(id.value); removals.has_value()) {
+        removals->append(move(on_done));
+        return;
+    }
+
+    Vector<WeakPtr<ViewImplementation>> views;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        if (view.session().container_id() == id)
+            views.append(view.make_weak_ptr());
+        return IterationDecision::Continue;
+    });
+    if (views.is_empty() || (m_container_session_of_run && m_container_session_of_run->container_id() == id)) {
+        on_done(remove_container(id));
+        return;
+    }
+
+    // NB: The views are gone once the UI closed their tabs, see did_close_view_of_container().
+    m_container_removals.ensure(id.value).append(move(on_done));
+    for (auto const& view : views) {
+        if (view)
+            ExtensionTabs::close_tab(*view);
+    }
 }
 
 void Application::did_connect_request_server_client(int client_id, BrowsingSession& session, RequestServer::SiteBinding site_binding)

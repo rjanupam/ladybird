@@ -39,8 +39,7 @@ TEST_CASE(containers_outlive_the_registry)
         auto work = MUST(registry->create_container("Work"sv, "red"sv, "briefcase"sv));
         auto home = MUST(registry->create_container("Home"sv, {}, {}));
         EXPECT_NE(work.id.value, home.id.value);
-        MUST(registry->rename_container(home.id, "House"sv));
-        MUST(registry->set_container_appearance(home.id, "green"sv, "fence"sv));
+        MUST(registry->update_container(home.id, "House"sv, "green"sv, "fence"sv));
     }
 
     auto registry = ContainerRegistry::create(directory);
