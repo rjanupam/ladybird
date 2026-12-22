@@ -646,14 +646,20 @@ static bool cookie_jar_counts_as_secure(FFI::FfiBytes url_bytes)
     return url.has_value() && HTTP::Cookie::denotes_secure_connection(*url);
 }
 
-ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const
+ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<ExtensionTab> tabs, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension)
         return { .kind = ExtensionCookiesAnswer::Kind::Error, .value = "The extension is not loaded"_string, .cookie_json = {} };
+    Vector<FFI::FfiStoreTab> store_tabs;
+    store_tabs.ensure_capacity(tabs.size());
+    for (auto const& tab : tabs) {
+        if (!tab.is_private)
+            store_tabs.unchecked_append({ .id = tab.id, .container = tab.container });
+    }
     ExtensionCookiesAnswer answer;
     auto open_private_tab_ids = private_tab_ids.value_or({});
-    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), tab_ids.data(), tab_ids.size(), private_tab_ids.has_value(), open_private_tab_ids.data(), open_private_tab_ids.size(), caller == IsPrivate::Yes, partition_site_of, cookie_jar_counts_as_secure, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
+    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), store_tabs.data(), store_tabs.size(), private_tab_ids.has_value(), open_private_tab_ids.data(), open_private_tab_ids.size(), caller == IsPrivate::Yes, partition_site_of, cookie_jar_counts_as_secure, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
         auto& answer = *static_cast<ExtensionCookiesAnswer*>(context);
         switch (kind) {
         case FFI::FfiCookiesAnswerKind::Result:
@@ -1216,6 +1222,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .id = tab.id,
         .index = tab.index,
         .window_id = tab.window_id,
+        .container = tab.container,
         .active = tab.active,
         .focused = tab.focused,
         .pinned = tab.pinned,

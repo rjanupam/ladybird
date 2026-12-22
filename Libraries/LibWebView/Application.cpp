@@ -2077,7 +2077,7 @@ NonnullRefPtr<BrowsingSession> Application::session_for_new_view(IsPrivate is_pr
         auto current = the().m_private_session.ptr();
         if (!current || current->cookie_jar.ptr() != jar)
             return;
-        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::Yes);
+        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::Yes, {});
     });
     session->permission_manager = PermissionManager::create_for_private_session(*the().m_default_session->permission_manager);
     session->permission_manager->register_observer(*the().m_permission_manager_observer);
@@ -2108,6 +2108,9 @@ ErrorOr<NonnullRefPtr<BrowsingSession>> Application::session_for_container(Conta
     session->permission_manager->set_os_denies_geolocation(application.os_denies_geolocation());
 
     TRY(application.populate_persistent_session(*session, data_root));
+    session->cookie_jar->set_on_cookie_change([id](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
+        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::No, id);
+    });
 
     application.m_container_sessions.set(id.value, session->make_weak_ptr<BrowsingSession>());
     application.schedule_permission_expiry();
@@ -3081,8 +3084,9 @@ ErrorOr<void> Application::launch_services()
     if (auto const& name = m_browser_options.container_name; name.has_value())
         TRY(open_container_of_run(*name));
 
+    // NB: The private session and those of containers tell extensions of the changes of their own cookies.
     m_default_session->cookie_jar->set_on_cookie_change([](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
-        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::No);
+        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::No, {});
     });
 
     m_file_downloader.adopt_download_store({}, *m_download_store);

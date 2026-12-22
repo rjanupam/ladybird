@@ -260,6 +260,8 @@ struct ExtensionTab {
     // The position of the tab in its window.
     u32 index { 0 };
     u64 window_id { 0 };
+    // The ID of the container that the tab is in, or 0 if it is in none.
+    u32 container { 0 };
     // Whether the tab is the one that its window shows.
     bool active { false };
     // Whether the tab is the one that the user works in.
@@ -471,9 +473,9 @@ public:
 
     // The cookies API, on the cookies of the jar that the call may find, as JSON, see ExtensionCookies.cpp. The answer
     // to a set() comes with the cookie that the jar kept, as JSON, or the empty string if it refused it.
-    // The cookies are those of the jars, and the tabs those of the default store and, if the private store is open,
-    // those of that one. See cookies::Stores.
-    ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const;
+    // The cookies are those of the jars, and the tabs those of every session. If the private store is open, the IDs of its
+    // tabs come apart from them. See cookies::Stores.
+    ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<ExtensionTab> tabs, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const;
     ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
     // `exists` says whether the file at the path is still there.
     ExtensionDownloadsAnswer handle_downloads_request(StringView function_name, StringView arguments_json, Function<bool(StringView path)> const& exists) const;
