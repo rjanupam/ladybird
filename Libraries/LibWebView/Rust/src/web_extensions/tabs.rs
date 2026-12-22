@@ -20,7 +20,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
-use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID};
+use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID, store_id};
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
 use super::window_model::{Window, WindowState};
@@ -101,6 +101,8 @@ pub struct Tab<'a> {
     /// The position of the tab in its window.
     pub index: u32,
     pub window_id: u64,
+    /// The ID of the container that the tab is in, or 0 if it is in none.
+    pub container: u32,
     /// Whether the tab is the one that its window shows.
     pub active: bool,
     /// Whether the tab is the one that the user works in, which is the active tab of the window that has the focus.
@@ -717,9 +719,9 @@ impl TabAccess {
         object.insert(
             "cookieStoreId".to_owned(),
             json!(if tab.incognito {
-                PRIVATE_STORE_ID
+                PRIVATE_STORE_ID.to_owned()
             } else {
-                DEFAULT_STORE_ID
+                store_id(tab.container)
             }),
         );
         object.insert(
@@ -1556,6 +1558,15 @@ mod tests {
         let tab = &tabs()[0];
         let without = access(&[]).tab_json(tab);
         assert_eq!(without["id"], 1);
+        assert_eq!(without["cookieStoreId"], "firefox-default");
+        let in_container = Tab {
+            container: 3,
+            ..tab.clone()
+        };
+        assert_eq!(
+            access(&[]).tab_json(&in_container)["cookieStoreId"],
+            "firefox-container-3"
+        );
         assert_eq!(without["status"], "complete");
         assert!(without.get("url").is_none());
         assert!(without.get("title").is_none());

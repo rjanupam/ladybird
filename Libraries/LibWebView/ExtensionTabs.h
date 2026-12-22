@@ -19,6 +19,8 @@
 
 namespace WebView {
 
+struct ExtensionTab;
+
 enum class WindowState : u8 {
     Normal,
     Minimized,
@@ -116,6 +118,8 @@ bool is_tab_of(Extension const&, ViewImplementation const&);
 Vector<u64> tab_ids(IsPrivate);
 // The tabs that the extension sees.
 WEBVIEW_API Vector<u64> tab_ids_of(Extension const&);
+// The tabs of every session, as the tabs API describes them.
+Vector<ExtensionTab> placed_tabs();
 bool when_placed(WebContentPage&, ReadonlySpan<u64> tab_ids, Function<void()> callback);
 
 // The window of the view that extensions see: the window of a tab or of the tab of an extension's popup, or for a

@@ -23,7 +23,7 @@ use super::api;
 use super::bookmarks;
 use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
-use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome};
+use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome, StoreTab};
 use super::dns;
 use super::downloads::{self, ExtensionDownloads};
 use super::extension_files::FileReader;
@@ -1755,13 +1755,21 @@ pub enum FfiCookiesAnswerKind {
     Remove,
 }
 
+/// A tab that is not private, as the cookies API needs it, see cookies::StoreTab.
+#[repr(C)]
+pub struct FfiStoreTab {
+    pub id: u64,
+    /// The ID of the container that the tab is in, or 0 if it is in none.
+    pub container: u32,
+}
+
 /// Runs the function of the cookies API with the arguments, a JSON array, on the cookies of the jars, a JSON list of
-/// what cookies::JarCookie::from_json() reads. `tab_ids` are the tabs of the default store, and `private_tab_ids` those
-/// of the private one if `has_private_store`, see cookies::Stores. Calls `on_answer` with what the Hub does, a JSON value
+/// what cookies::JarCookie::from_json() reads. `tabs` are the tabs that are not private, and `private_tab_ids` those of
+/// the private store if `has_private_store`, see cookies::Stores. Calls `on_answer` with what the Hub does, a JSON value
 /// or an error, and for a cookie to set or remove, its JSON.
 ///
 /// # Safety
-/// `extension` must be live, the bytes and the IDs must be lent for the call, and `site_of`, `is_secure` and `on_answer`
+/// `extension` must be live, the bytes and the tabs must be lent for the call, and `site_of`, `is_secure` and `on_answer`
 /// must be safe to call, `on_answer` with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_cookies_request(
@@ -1769,7 +1777,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
     function: FfiBytes,
     arguments_json: FfiBytes,
     cookies_json: FfiBytes,
-    tab_ids: *const u64,
+    tabs: *const FfiStoreTab,
     tab_count: usize,
     has_private_store: bool,
     private_tab_ids: *const u64,
@@ -1781,16 +1789,23 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiCookiesAnswerKind, value: FfiBytes, cookie: FfiBytes),
 ) {
     abort_on_panic(|| {
-        // SAFETY: The caller lends the bytes and the IDs.
-        let (function, arguments_json, cookies_json, tab_ids, private_tab_ids) = unsafe {
+        // SAFETY: The caller lends the bytes, the tabs and the IDs.
+        let (function, arguments_json, cookies_json, tabs, private_tab_ids) = unsafe {
             (
                 function.to_string_lossy(),
                 arguments_json.to_string_lossy(),
                 cookies_json.to_string_lossy(),
-                ak::slice_from_raw_parts(tab_ids, tab_count),
+                ak::slice_from_raw_parts(tabs, tab_count),
                 ak::slice_from_raw_parts(private_tab_ids, private_tab_count),
             )
         };
+        let tabs: Vec<StoreTab> = tabs
+            .iter()
+            .map(|tab| StoreTab {
+                id: tab.id,
+                container: tab.container,
+            })
+            .collect();
         let now = alarms::now();
         let outcome = match (
             &extension.cookies,
@@ -1804,7 +1819,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
                 &arguments,
                 &JarCookie::list_from_json(&cookies_json, now),
                 &cookies::Stores {
-                    tab_ids,
+                    tabs: &tabs,
                     private_tab_ids: has_private_store.then_some(private_tab_ids),
                     caller_is_private,
                 },
@@ -3124,6 +3139,8 @@ pub struct FfiTab {
     pub id: u64,
     pub index: u32,
     pub window_id: u64,
+    /// The ID of the container that the tab is in, or 0 if it is in none.
+    pub container: u32,
     pub active: bool,
     pub focused: bool,
     pub pinned: bool,
@@ -3167,6 +3184,7 @@ impl FfiTab {
             id: self.id,
             index: self.index,
             window_id: self.window_id,
+            container: self.container,
             active: self.active,
             focused: self.focused,
             pinned: self.pinned,
