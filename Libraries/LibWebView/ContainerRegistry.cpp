@@ -60,6 +60,17 @@ ErrorOr<void> ContainerRegistry::load()
         if (container({ *id }))
             return;
 
+        Vector<ByteString> sites;
+        if (auto stored_sites = object.get_array("sites"sv); stored_sites.has_value()) {
+            stored_sites->for_each([&](JsonValue const& site) {
+                if (!site.is_string() || site.as_string().is_empty())
+                    return;
+                auto host = site.as_string().to_byte_string();
+                if (!container_of_site(host).has_value() && !sites.contains_slow(host))
+                    sites.append(move(host));
+            });
+        }
+
         auto color = object.get_string("color"sv);
         auto icon = object.get_string("icon"sv);
 
@@ -68,6 +79,7 @@ ErrorOr<void> ContainerRegistry::load()
             .name = name->to_byte_string(),
             .color = color.has_value() ? color->to_byte_string() : ByteString { default_container_color },
             .icon = icon.has_value() ? icon->to_byte_string() : ByteString { default_container_icon },
+            .sites = move(sites),
         });
         if (*id >= m_next_id)
             m_next_id = *id + 1;
@@ -85,6 +97,12 @@ ErrorOr<void> ContainerRegistry::save(Vector<Container> const& containers_to_sav
         object.set("name"sv, container.name.view());
         object.set("color"sv, container.color.view());
         object.set("icon"sv, container.icon.view());
+        if (!container.sites.is_empty()) {
+            JsonArray sites;
+            for (auto const& site : container.sites)
+                TRY(sites.append(site.view()));
+            object.set("sites"sv, move(sites));
+        }
         TRY(containers.append(move(object)));
     }
 
@@ -120,6 +138,40 @@ Container const* ContainerRegistry::container(ContainerId id) const
     if (!index.has_value())
         return nullptr;
     return &m_containers[*index];
+}
+
+Optional<ContainerId> ContainerRegistry::container_of_site(StringView host) const
+{
+    for (auto const& container : m_containers) {
+        if (container.sites.contains_slow(host))
+            return container.id;
+    }
+    return {};
+}
+
+ErrorOr<void> ContainerRegistry::assign_site(ByteString host, Optional<ContainerId> id)
+{
+    if (host.is_empty())
+        return Error::from_string_literal("A site needs a host");
+    auto previous_id = container_of_site(host);
+    if (previous_id == id)
+        return {};
+
+    auto containers = m_containers;
+    Container changed_container;
+    if (previous_id.has_value()) {
+        auto& previous = containers[*index_of(*previous_id)];
+        previous.sites.remove_first_matching([&](auto const& site) { return site == host; });
+        changed_container = previous;
+    }
+    if (id.has_value()) {
+        auto index = index_of(*id);
+        if (!index.has_value())
+            return Error::from_string_literal("No such container");
+        containers[*index].sites.append(move(host));
+        changed_container = containers[*index];
+    }
+    return commit(move(containers), m_next_id, ContainerChange::SitesChanged, changed_container);
 }
 
 ErrorOr<Container> ContainerRegistry::create_container(ByteString name, ByteString color, ByteString icon)

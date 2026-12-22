@@ -364,6 +364,13 @@ impl Handler for Rc<Service> {
         Ok(message.apply())
     }
 
+    fn assign_site_to_container(
+        &mut self,
+        message: messages::AssignSiteToContainer,
+    ) -> Result<messages::AssignSiteToContainerResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
     fn web_ui_consume_user_activation(
         &mut self,
         message: messages::WebUiConsumeUserActivation,
@@ -602,6 +609,7 @@ impl Handler for Rc<Service> {
         view_did_choose_permission_prompt_device => ViewDidChoosePermissionPromptDevice,
         view_traverse_the_history_to_step => ViewTraverseTheHistoryToStep,
         view_traverse_the_history_by_delta => ViewTraverseTheHistoryByDelta,
+        view_keep_site_in_its_container => ViewKeepSiteInItsContainer,
         view_inspect_context_menu_element => ViewInspectContextMenuElement,
         view_ignore_misspelling => ViewIgnoreMisspelling,
         view_learn_misspelling => ViewLearnMisspelling,

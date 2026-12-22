@@ -27,11 +27,15 @@ struct Container {
     // them agree on what a container looks like.
     ByteString color;
     ByteString icon;
+
+    // The hosts of the sites that always open in the container, each of which has at most one.
+    Vector<ByteString> sites {};
 };
 
 enum class ContainerChange : u8 {
     Created,
     Updated,
+    SitesChanged,
     Removed,
 };
 
@@ -56,6 +60,12 @@ public:
     ErrorOr<void> rename_container(ContainerId, ByteString name);
     ErrorOr<void> set_container_appearance(ContainerId, ByteString color, ByteString icon);
     ErrorOr<void> remove_container(ContainerId);
+
+    // NB: As in Firefox, a site is one exact host, on any port. Subdomains often are different services, which the user
+    //     may want in different containers.
+    Optional<ContainerId> container_of_site(StringView host) const;
+    // Takes the site away from the container it had, if any. With no container, it opens wherever it is opened from.
+    ErrorOr<void> assign_site(ByteString host, Optional<ContainerId>);
 
     // Called once a change took effect, with the container as it is now, or as it was before it was removed.
     Function<void(ContainerChange, Container const&)> on_change;

@@ -112,6 +112,8 @@ public:
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
+    // The user picked this view's container for the site of the URL, so it stays here even if it always opens in another.
+    void keep_site_in_its_container(URL::URL const&);
     void load_from_user_input(URL::URL const&);
     void open_external_url_from_address_bar(URL::URL const&, Function<void()> on_handler_unavailable);
     void cancel_external_url_from_address_bar() { ++m_address_bar_request_id; }
@@ -354,6 +356,7 @@ private:
         Web::Bindings::NavigationHistoryBehavior navigation_history_behavior;
     };
     void release_navigation_once_opened();
+    Vector<String> m_sites_to_keep_in_container_once_opened;
     Optional<Variant<DeferredLoad, Web::HTML::PreparedNavigationDescriptor>> m_navigation_once_opened;
     bool m_allow_scripts_to_close { false };
     bool m_pinned { false };
