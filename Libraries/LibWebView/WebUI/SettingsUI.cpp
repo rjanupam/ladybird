@@ -276,31 +276,49 @@ JsonObject SettingsUI::serialize_settings() const
         break;
     }
 
-    // The sites the user allowed or blocked, for each permission.
+    // The sites the user allowed or blocked, for each permission. A container keeps its own.
+    HashMap<Web::Permissions::PermissionName, JsonArray> permission_sites;
+    auto append_sites = [&](PermissionManager const& manager, Optional<ContainerId> container) {
+        for (auto name : Web::Permissions::PERMISSION_NAMES) {
+            auto& sites = permission_sites.ensure(name);
+            for (auto const& site : manager.site_decisions(name)) {
+                JsonObject entry;
+                entry.set("filter"sv, site.origin.serialize());
+                if (container.has_value())
+                    entry.set("container"sv, container->value);
+                switch (site.decision) {
+                case PermissionDecision::Allow:
+                    entry.set("policy"sv, "allow"_string);
+                    break;
+                case PermissionDecision::AllowOnce:
+                    entry.set("policy"sv, "allow-once"_string);
+                    break;
+                case PermissionDecision::Block:
+                    entry.set("policy"sv, "block"_string);
+                    break;
+                }
+                sites.must_append(move(entry));
+            }
+        }
+    };
+    append_sites(*Application::default_session().permission_manager, {});
+
+    JsonArray containers;
+    for (auto const& container : Application::container_registry().containers()) {
+        JsonObject object;
+        object.set("id"sv, container.id.value);
+        object.set("name"sv, container.name.view());
+        containers.must_append(move(object));
+        Application::the().with_permissions_of_container(container.id, [&](PermissionManager& manager) { append_sites(manager, container.id); });
+    }
+    settings.set("containers"sv, move(containers));
+
     JsonObject site_settings;
     site_settings.set("autoplay"sv, settings.get("autoplay"sv).value());
     for (auto name : Web::Permissions::PERMISSION_NAMES) {
-        JsonArray sites;
-        for (auto const& site : Application::default_session().permission_manager->site_decisions(name)) {
-            JsonObject entry;
-            entry.set("filter"sv, site.origin.serialize());
-            switch (site.decision) {
-            case PermissionDecision::Allow:
-                entry.set("policy"sv, "allow"_string);
-                break;
-            case PermissionDecision::AllowOnce:
-                entry.set("policy"sv, "allow-once"_string);
-                break;
-            case PermissionDecision::Block:
-                entry.set("policy"sv, "block"_string);
-                break;
-            }
-            sites.must_append(move(entry));
-        }
-
         JsonObject setting;
         setting.set("policy"sv, Application::settings().permission_policy(name) == PermissionPolicy::Block ? "block"sv : "ask"sv);
-        setting.set("siteFilters"sv, move(sites));
+        setting.set("siteFilters"sv, permission_sites.ensure(name));
         site_settings.set(Web::Permissions::to_string(name), move(setting));
     }
 
@@ -604,6 +622,21 @@ static Optional<URL::Origin> site_setting_origin(String const& filter)
     return url->origin();
 }
 
+// Lends the permissions of the container that the setting names, or else those of the default session.
+void SettingsUI::with_permissions_of_site_setting(JsonObject const& site_setting, Function<void(PermissionManager&)> const& callback)
+{
+    if (auto container = site_setting.get("container"sv); container.has_value() && !container->is_null()) {
+        auto id = container->get_u32();
+        if (!id.has_value())
+            return;
+        Application::the().with_permissions_of_container({ .value = *id }, callback);
+        // NB: Nothing observes the permissions of a container that is not open.
+        broadcast_settings_change();
+        return;
+    }
+    callback(*Application::default_session().permission_manager);
+}
+
 void SettingsUI::add_site_setting_filter(JsonValue const& site_setting)
 {
     if (!site_setting.is_object())
@@ -632,7 +665,9 @@ void SettingsUI::add_site_setting_filter(JsonValue const& site_setting)
         else
             return;
 
-        Application::default_session().permission_manager->set_decision(*name, *origin, decision);
+        with_permissions_of_site_setting(site_setting.as_object(), [&](PermissionManager& manager) {
+            manager.set_decision(*name, *origin, decision);
+        });
     }
 }
 
@@ -653,7 +688,9 @@ void SettingsUI::remove_site_setting_filter(JsonValue const& site_setting)
     if (*setting == "autoplay"sv) {
         Application::settings().remove_autoplay_site_filter(origin->serialize());
     } else if (auto name = Web::Permissions::permission_name_from_string(*setting); name.has_value()) {
-        Application::default_session().permission_manager->set_decision(*name, *origin, {});
+        with_permissions_of_site_setting(site_setting.as_object(), [&](PermissionManager& manager) {
+            manager.set_decision(*name, *origin, {});
+        });
     }
 }
 
@@ -669,10 +706,15 @@ void SettingsUI::remove_all_site_setting_filters(JsonValue const& site_setting)
     if (*setting == "autoplay"sv) {
         Application::settings().remove_all_autoplay_site_filters();
     } else if (auto name = Web::Permissions::permission_name_from_string(*setting); name.has_value()) {
-        auto& manager = *Application::default_session().permission_manager;
-
-        for (auto const& site : manager.site_decisions(*name))
-            manager.set_decision(*name, site.origin, {});
+        Function<void(PermissionManager&)> const remove_all_sites = [&](PermissionManager& manager) {
+            for (auto const& site : manager.site_decisions(*name))
+                manager.set_decision(*name, site.origin, {});
+        };
+        // NB: The list that the user empties shows the sites of every container.
+        remove_all_sites(*Application::default_session().permission_manager);
+        for (auto const& container : Application::container_registry().containers())
+            Application::the().with_permissions_of_container(container.id, remove_all_sites);
+        broadcast_settings_change();
     }
 }
 

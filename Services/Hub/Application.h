@@ -102,6 +102,7 @@ private:
     virtual Vector<String> browser_shortcuts() const override;
     void send_extension_actions_to_ui();
     void send_extension_shortcuts_to_ui();
+    virtual void containers_did_change(WebView::ContainerChange, WebView::Container const&) override;
     virtual void show_extension_install_prompt(WebView::ExtensionInstallPrompt const&) override;
     virtual void show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const&) override;
     virtual void close_extension_permission_prompt(u64 request_id) override;

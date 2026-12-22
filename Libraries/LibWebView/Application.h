@@ -293,6 +293,8 @@ public:
     // An extension was loaded.
     virtual Vector<String> browser_shortcuts() const { return {}; }
     virtual void extensions_did_change() { }
+    // Whatever made the change, such as the UI or an extension. An application with a UI tells it of the containers here.
+    virtual void containers_did_change(ContainerChange, Container const&);
     // Asks the user whether to install the extension, which the UI answers with answer_extension_install(). A browser
     // without a UI installs nothing.
     virtual void show_extension_install_prompt(ExtensionInstallPrompt const&);
@@ -362,6 +364,10 @@ public:
     ErrorOr<Container> create_container(ByteString name, ByteString color, ByteString icon);
     // Wipes everything kept for a container, then forgets it. Its views must be closed first.
     ErrorOr<void> remove_container(ContainerId);
+
+    // Lends the site permissions of a container. One whose session is not open has them read from its file for the
+    // callback, as opening the session would open every database of the container too.
+    void with_permissions_of_container(ContainerId, Function<void(PermissionManager&)> const&);
 
     // Once no view shows a container any more, its RequestServers are retired, so that its session closes when the
     // last of its processes exits rather than at the end of the run.
@@ -716,6 +722,7 @@ private:
     // the callback.
     void for_each_container(Function<void(BrowsingSession&)> const&);
     LexicalPath container_data_root(ContainerId) const;
+    ByteString container_permissions_path(ContainerId) const;
     ErrorOr<void> remove_container_files(ContainerId);
     ErrorOr<void> open_container_of_run(ByteString const& name);
     bool container_has_views(BrowsingSession const&) const;
