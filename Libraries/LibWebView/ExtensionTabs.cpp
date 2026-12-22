@@ -546,13 +546,28 @@ bool window_did_report(WindowReport const& report)
     return accepted;
 }
 
-// Closes the tab as the UI does once its pages may close.
 void close_tab(ViewImplementation& view)
 {
     auto weak_view = view.make_weak_ptr();
     view.prepare_for_close_without_prompting()();
     if (weak_view && weak_view->on_close)
         weak_view->on_close();
+}
+
+// The session of the container, or for 0, of the tabs in none.
+static RefPtr<BrowsingSession> session_of_container(u32 container)
+{
+    if (container == 0)
+        return Application::default_session();
+    auto session = Application::session_for_container({ .value = container });
+    if (session.is_error())
+        return {};
+    return session.release_value();
+}
+
+static String missing_container_error(u32 container)
+{
+    return MUST(String::formatted("No cookie store exists with ID firefox-container-{}", container));
 }
 
 using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
@@ -655,6 +670,8 @@ static String window_request_json(WindowRequest const& request)
     }
     object.set("popup"sv, request.is_popup);
     object.set("private"sv, request.is_private);
+    if (request.container_id.has_value())
+        object.set("container"sv, *request.container_id);
     auto set_bound = [&](StringView name, Optional<i32> value) {
         if (value.has_value())
             object.set(name, *value);
@@ -1686,11 +1703,23 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             if (auto in_window = active_tab_of(window_id); in_window.has_value())
                 opener = in_window;
         }
-        auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(action.active == true ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, opener->is_private()) : Optional<ViewImplementation&> {};
+        RefPtr<BrowsingSession> session;
+        if (action.container.has_value()) {
+            session = session_of_container(*action.container);
+            if (!session) {
+                reject(missing_container_error(*action.container));
+                return;
+            }
+        }
+        // NB: Without a container that the call names, the tab opens in the session of the tab that it opens from.
+        auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(action.active == true ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, session ? IsPrivate::No : opener->is_private(), session) : Optional<ViewImplementation&> {};
         if (!view.has_value()) {
             reject("The tab could not be opened"_string);
             return;
         }
+        // NB: An extension that names the container has the last word on it, as the user has.
+        if (action.container.has_value() && action.url.has_value())
+            view->keep_site_in_its_container(action.url->serialized_host());
         view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
             return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
         }));
@@ -1866,6 +1895,13 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
                 request.view_id = action.tab_id;
             request.urls = move(action.urls);
             request.extension_name = extension.name();
+            if (auto container = action.container.value_or(0); container != 0) {
+                if (!Application::container_registry().container({ .value = container })) {
+                    reject(missing_container_error(container));
+                    return;
+                }
+                request.container_id = container;
+            }
             break;
         case ExtensionTabsAction::Kind::ChangeWindow:
             request.kind = WindowRequest::Kind::ChangeWindow;

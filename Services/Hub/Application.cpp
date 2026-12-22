@@ -400,6 +400,31 @@ Optional<WebView::ViewImplementation&> Application::open_blank_new_tab(Web::HTML
     return *view;
 }
 
+Optional<WebView::ViewImplementation&> Application::open_blank_new_tab_in_session(NonnullRefPtr<WebView::BrowsingSession> session, Web::HTML::ActivateTab activate_tab, WebView::ViewImplementation const* related_view) const
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui)
+        return {};
+
+    // NB: The tab starts out like the related view or else the active one, but in the session.
+    View::InitialState initial_state;
+    if (related_view)
+        initial_state = static_cast<View const&>(*related_view).initial_state_for_related_view();
+    else if (auto active_view = active_web_view(); active_view.has_value())
+        initial_state = static_cast<View const&>(*active_view).initial_state_for_related_view();
+    initial_state.is_private = session->is_private();
+    initial_state.session = move(session);
+    auto* view = const_cast<Application&>(*this).create_view_for_new_tab(move(initial_state));
+    if (!view)
+        return {};
+
+    Optional<u64> source_view_id;
+    if (related_view)
+        source_view_id = related_view->view_id();
+    ui->send<Messages::HubClient::AppOpenViewInNewTab>(view->view_id(), source_view_id, view->is_private(), activate_tab);
+    return *view;
+}
+
 // The Rust endpoint encodes these values in AppOpenViewInNewTab.
 static_assert(to_underlying(WebView::IsPrivate::No) == 0 && to_underlying(WebView::IsPrivate::Yes) == 1);
 static_assert(sizeof(Web::HTML::ActivateTab) == sizeof(i32) && to_underlying(Web::HTML::ActivateTab::Yes) == 0 && to_underlying(Web::HTML::ActivateTab::No) == 1);

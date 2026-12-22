@@ -20,7 +20,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
-use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID, store_id};
+use super::cookies::{PRIVATE_STORE_ID, container_of_store_id, store_id};
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
 use super::window_model::{Window, WindowState};
@@ -125,6 +125,15 @@ pub struct Tab<'a> {
 }
 
 impl Tab<'_> {
+    /// The ID of the store of the cookies that the tab uses.
+    fn store_id(&self) -> String {
+        if self.incognito {
+            PRIVATE_STORE_ID.to_owned()
+        } else {
+            store_id(self.container)
+        }
+    }
+
     fn sharing_state(&self) -> Value {
         json!({ "camera": self.camera, "microphone": self.microphone })
     }
@@ -166,6 +175,8 @@ pub enum UiRequest {
         is_popup: bool,
         bounds: PartialBounds,
         is_private: bool,
+        /// The ID of the container that the new tabs open in, or 0 for none.
+        container: u32,
     },
     /// windows.update(): resolves with the window.
     ChangeWindow {
@@ -249,6 +260,9 @@ pub enum Action {
         source_tab: Option<u64>,
         opens_window: bool,
         placement: Option<CreatedTabPlacement>,
+        /// The ID of the container that the tab opens in, or 0 for none, if the call names one. Otherwise it opens in
+        /// that of the tab that it opens from.
+        container: Option<u32>,
     },
     /// tabs.update(): loads the URL in the tab, makes it active, or mutes it, and has the UI of the window with the key
     /// pin or unpin it, and resolves with it.
@@ -374,6 +388,7 @@ pub struct TabAccess {
     has_tabs_permission: bool,
     pub(super) has_scripting_permission: bool,
     has_search_permission: bool,
+    has_cookies_permission: bool,
     host_permissions: MatchPatternSet,
     has_active_tab_permission: bool,
     /// The tabs that the user invoked the extension in, with the activeTab permission, by the origin that each showed
@@ -617,6 +632,7 @@ impl TabAccess {
             has_tabs_permission: false,
             has_scripting_permission: false,
             has_search_permission: false,
+            has_cookies_permission: false,
             host_permissions: MatchPatternSet::default(),
             has_active_tab_permission: false,
             active_tabs: HashMap::new(),
@@ -637,6 +653,7 @@ impl TabAccess {
         self.has_tabs_permission = manifest.permissions.has("tabs");
         self.has_scripting_permission = manifest.permissions.has("scripting");
         self.has_search_permission = manifest.permissions.has("search");
+        self.has_cookies_permission = manifest.permissions.has("cookies");
         self.has_active_tab_permission = manifest.permissions.has("activeTab");
         if !self.has_active_tab_permission {
             self.active_tabs.clear();
@@ -716,14 +733,7 @@ impl TabAccess {
         object.insert("successorTabId".to_owned(), json!(-1));
         object.insert("discarded".to_owned(), json!(false));
         object.insert("incognito".to_owned(), json!(tab.incognito));
-        object.insert(
-            "cookieStoreId".to_owned(),
-            json!(if tab.incognito {
-                PRIVATE_STORE_ID.to_owned()
-            } else {
-                store_id(tab.container)
-            }),
-        );
+        object.insert("cookieStoreId".to_owned(), json!(tab.store_id()));
         object.insert(
             "status".to_owned(),
             json!(if tab.loading { "loading" } else { "complete" }),
@@ -999,6 +1009,11 @@ impl TabAccess {
                     ),
                     (None, None) => None,
                 };
+                // NB: The tab opens as private as the one that it opens from, which is that of the caller if the call
+                //     names none.
+                let opens_private_tab = source_tab
+                    .or(caller.tab)
+                    .is_some_and(|id| tabs.iter().any(|tab| tab.id == id && tab.incognito));
                 let placement = window_id
                     .filter(|_| needs_ui)
                     .and_then(|window_id| created_tab_placement(window_id, pinned, index, tabs, windows));
@@ -1008,6 +1023,7 @@ impl TabAccess {
                     source_tab,
                     opens_window: false,
                     placement,
+                    container: self.requested_container(object, opens_private_tab)?,
                 })
             }
             // NB: The browser highlights no tab but the active one of each window, so a tab that is highlighted is shown,
@@ -1197,6 +1213,7 @@ impl TabAccess {
                     source_tab: Some(tab.id),
                     opens_window: false,
                     placement,
+                    container: None,
                 })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goBack
@@ -1311,6 +1328,35 @@ impl TabAccess {
         }
     }
 
+    /// The ID of the container whose store the cookieStoreId of the properties names, or 0 for the store of the tabs in
+    /// no container, if they have one. Private tabs have the private store only, which is of no container. The Hub checks
+    /// that the container exists.
+    pub(super) fn requested_container(
+        &self,
+        properties: &Map<String, Value>,
+        opens_private_tab: bool,
+    ) -> Result<Option<u32>, String> {
+        let Some(id) = optional_string(properties, "cookieStoreId")? else {
+            return Ok(None);
+        };
+        let shown = id.chars().take(64).collect::<String>();
+        if !self.has_cookies_permission {
+            return Err(format!("No permission for cookieStoreId: {shown}"));
+        }
+        if id == PRIVATE_STORE_ID {
+            return if opens_private_tab {
+                Ok(None)
+            } else {
+                Err("Illegal to set private cookieStoreId in a non-private window".to_owned())
+            };
+        }
+        let container = container_of_store_id(id).ok_or_else(|| format!("Illegal cookieStoreId: {shown}"))?;
+        if opens_private_tab {
+            return Err("Illegal to set non-private cookieStoreId in a private window".to_owned());
+        }
+        Ok(Some(container))
+    }
+
     /// The tabs that match the query, given the window that the caller acts from and the window that had the focus last.
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/query
     fn query(
@@ -1352,6 +1398,12 @@ impl TabAccess {
             Some("loading") => Some(true),
             Some("complete") => Some(false),
             Some(status) => return Err(format!("{status} is not a status")),
+        };
+        // NB: As in other browsers, a tab matches none of the stores that do not exist.
+        let stores = match query_info.get("cookieStoreId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) => Some(vec![id.as_str()]),
+            Some(_) => optional_strings(query_info, "cookieStoreId")?,
         };
         let urls = match query_info.get("url") {
             None | Some(Value::Null) => None,
@@ -1406,6 +1458,11 @@ impl TabAccess {
             .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
             .filter(|tab| camera.is_none_or(|camera| tab.camera == camera))
             .filter(|tab| microphone.is_none_or(|microphone| tab.microphone == microphone))
+            .filter(|tab| {
+                stores
+                    .as_ref()
+                    .is_none_or(|stores| stores.contains(&tab.store_id().as_str()))
+            })
             .filter(|tab| index.is_none_or(|index| u64::from(tab.index) == index))
             .filter(|tab| loading.is_none_or(|loading| tab.loading == loading))
             // NB: A tab whose URL and title the extension does not see matches no query for them.
@@ -1443,10 +1500,6 @@ fn matches_shared_tab_properties(query: &Map<String, Value>) -> Result<bool, Str
         Some(Value::String(kind)) if matches!(kind.as_str(), "Screen" | "Window" | "Application") => false,
         Some(_) => return Err("screen is not a boolean or a screen sharing type".to_owned()),
     };
-    matches &= match query.get("cookieStoreId") {
-        Some(Value::String(id)) => id == DEFAULT_STORE_ID,
-        _ => optional_strings(query, "cookieStoreId")?.is_none_or(|ids| ids.contains(&DEFAULT_STORE_ID)),
-    };
     Ok(matches)
 }
 
@@ -1467,6 +1520,72 @@ mod tests {
             }
         }
         TabAccess::new(&manifest, ExtensionFlavor::Firefox, UUID)
+    }
+
+    #[test]
+    fn tabs_are_created_in_and_found_by_the_stores_of_containers() {
+        let mut tabs = tabs();
+        tabs[1].container = 3;
+        let create = |permissions: &[&str], id: &str| {
+            let created = access(permissions).handle("create", &[json!({ "cookieStoreId": id })], &tabs, &[], None);
+            created.map(|action| match action {
+                Action::Create { container, .. } => container,
+                other => panic!("{other:?}"),
+            })
+        };
+        assert_eq!(create(&["cookies"], "firefox-container-3"), Ok(Some(3)));
+        assert_eq!(create(&["cookies"], "firefox-default"), Ok(Some(0)));
+        for (permissions, id, error) in [
+            (
+                &[][..],
+                "firefox-container-3",
+                "No permission for cookieStoreId: firefox-container-3",
+            ),
+            (
+                &["cookies"][..],
+                "firefox-private",
+                "Illegal to set private cookieStoreId in a non-private window",
+            ),
+            (&["cookies"][..], "work", "Illegal cookieStoreId: work"),
+        ] {
+            assert_eq!(create(permissions, id), Err(error.to_owned()));
+        }
+
+        let found = |store: Value| {
+            let query = Map::from_iter([("cookieStoreId".to_owned(), store)]);
+            let matching = access(&[]).query(&query, &tabs, None, None).unwrap();
+            matching
+                .iter()
+                .map(|tab| tab["id"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found(json!("firefox-container-3")), [2]);
+        assert_eq!(found(json!("firefox-default")), [1, 3]);
+        assert_eq!(found(json!(["firefox-default", "firefox-container-3"])), [1, 2, 3]);
+        assert!(found(json!("firefox-container-4")).is_empty());
+        assert!(found(json!("work")).is_empty());
+    }
+
+    #[test]
+    fn private_tabs_have_the_private_store_only() {
+        let mut tabs = tabs();
+        tabs[1].incognito = true;
+        let create = |id: &str, opener: u64| {
+            let properties = json!({ "cookieStoreId": id, "openerTabId": opener });
+            let created = access(&["cookies"]).handle("create", &[properties], &tabs, &[], None);
+            created.map(|action| matches!(action, Action::Create { container: None, .. }))
+        };
+        assert_eq!(create("firefox-private", 2), Ok(true));
+        assert!(create("firefox-private", 1).is_err());
+        assert!(create("firefox-container-3", 2).is_err());
+        assert!(create("firefox-default", 2).is_err());
+
+        let found = |store: &str| {
+            let query = Map::from_iter([("cookieStoreId".to_owned(), json!(store))]);
+            access(&[]).query(&query, &tabs, None, None).unwrap().len()
+        };
+        assert_eq!(found("firefox-private"), 1);
+        assert_eq!(found("firefox-default"), 2);
     }
 
     fn tabs() -> Vec<Tab<'static>> {
@@ -1855,6 +1974,7 @@ mod tests {
                 source_tab: Some(2),
                 opens_window: false,
                 placement: None,
+                container: None,
             })
         );
         let file_tab = [Tab {
@@ -1934,6 +2054,7 @@ mod tests {
                 source_tab: None,
                 opens_window: false,
                 placement: None,
+                container: None,
             })
         );
         assert_eq!(
@@ -1944,6 +2065,7 @@ mod tests {
                 source_tab: None,
                 opens_window: false,
                 placement: None,
+                container: None,
             })
         );
         assert!(create("about:blank").is_ok());
@@ -1960,6 +2082,7 @@ mod tests {
                 source_tab: None,
                 opens_window: false,
                 placement: None,
+                container: None,
             })
         );
     }
@@ -2192,6 +2315,7 @@ mod tests {
                 source_tab: Some(source_tab),
                 opens_window: false,
                 placement,
+                container: None,
             })
         };
         let in_window_2 = Some(CreatedTabPlacement {

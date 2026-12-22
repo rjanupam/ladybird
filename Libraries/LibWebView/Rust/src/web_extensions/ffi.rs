@@ -23,6 +23,7 @@ use super::api;
 use super::bookmarks;
 use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
+use super::contextual_identities;
 use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome, StoreTab};
 use super::dns;
 use super::downloads::{self, ExtensionDownloads};
@@ -1853,6 +1854,153 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
     });
 }
 
+/// What the Hub does for a call of the contextualIdentities API, see contextual_identities::Outcome.
+#[repr(C)]
+pub enum FfiContextualIdentitiesAnswerKind {
+    /// The call resolves with the value.
+    Result,
+    /// The call rejects with the message.
+    Error,
+    Create,
+    Update,
+    Remove,
+    Move,
+}
+
+/// An answer to a call of the contextualIdentities API.
+#[repr(C)]
+pub struct FfiContextualIdentitiesAnswer {
+    pub kind: FfiContextualIdentitiesAnswerKind,
+    /// The JSON of a Result, or the message of an Error.
+    pub value: FfiBytes,
+    /// The container that Update and Remove change.
+    pub container: u32,
+    /// What Create and Update make of the container.
+    pub name: FfiBytes,
+    pub color: FfiBytes,
+    pub icon: FfiBytes,
+    /// The containers that Move moves, and their position among the others, or -1 for the end.
+    pub moved: *const u32,
+    pub moved_count: usize,
+    pub position: i64,
+}
+
+/// Runs the function of the contextualIdentities API with the arguments, a JSON array, on the containers, a JSON list of
+/// what contextual_identities::Container::from_json() reads. Calls `on_answer` with what the Hub does.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `on_answer` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_contextual_identities_request(
+    extension: &FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    containers_json: FfiBytes,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, answer: *const FfiContextualIdentitiesAnswer),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (function, arguments_json, containers_json) = unsafe {
+            (
+                function.to_string_lossy(),
+                arguments_json.to_string_lossy(),
+                containers_json.to_string_lossy(),
+            )
+        };
+        let containers: Vec<contextual_identities::Container> = serde_json::from_str::<Vec<Value>>(&containers_json)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(contextual_identities::Container::from_json)
+            .collect();
+        let has_permission = extension.extension.manifest.permissions.has("contextualIdentities");
+        let outcome = if has_permission {
+            api::read_arguments("contextualIdentities", &function, &arguments_json)
+                .and_then(|arguments| contextual_identities::handle(&function, &arguments, &containers))
+        } else {
+            Err("The extension does not have the contextualIdentities permission".to_owned())
+        };
+
+        let value = match &outcome {
+            Ok(contextual_identities::Outcome::Result(value)) => value.to_string(),
+            Err(error) => error.clone(),
+            _ => String::new(),
+        };
+        let empty = || FfiBytes::from_slice(&[]);
+        let mut answer = FfiContextualIdentitiesAnswer {
+            kind: FfiContextualIdentitiesAnswerKind::Result,
+            value: FfiBytes::from_slice(value.as_bytes()),
+            container: 0,
+            name: empty(),
+            color: empty(),
+            icon: empty(),
+            moved: std::ptr::null(),
+            moved_count: 0,
+            position: -1,
+        };
+        match &outcome {
+            Ok(contextual_identities::Outcome::Result(_)) => {}
+            Err(_) => answer.kind = FfiContextualIdentitiesAnswerKind::Error,
+            Ok(
+                contextual_identities::Outcome::Create(container)
+                | contextual_identities::Outcome::Update(container)
+                | contextual_identities::Outcome::Remove(container),
+            ) => {
+                answer.kind = match &outcome {
+                    Ok(contextual_identities::Outcome::Create(_)) => FfiContextualIdentitiesAnswerKind::Create,
+                    Ok(contextual_identities::Outcome::Update(_)) => FfiContextualIdentitiesAnswerKind::Update,
+                    _ => FfiContextualIdentitiesAnswerKind::Remove,
+                };
+                answer.container = container.id;
+                answer.name = FfiBytes::from_slice(container.name.as_bytes());
+                answer.color = FfiBytes::from_slice(container.color.as_bytes());
+                answer.icon = FfiBytes::from_slice(container.icon.as_bytes());
+            }
+            Ok(contextual_identities::Outcome::Move { ids, position }) => {
+                answer.kind = FfiContextualIdentitiesAnswerKind::Move;
+                answer.moved = ids.as_ptr();
+                answer.moved_count = ids.len();
+                answer.position = position.map_or(-1, i64::from);
+            }
+        }
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, &answer) };
+    });
+}
+
+/// Calls `on_json` with the ContextualIdentity of the contextualIdentities API for the container, whose JSON is one that
+/// contextual_identities::Container::from_json() reads.
+///
+/// # Safety
+/// The bytes must be lent for the call, and `on_json` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_contextual_identity_json(
+    container_json: FfiBytes,
+    ctx: *mut c_void,
+    on_json: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let json = unsafe { container_json.to_string_lossy() };
+        let container = serde_json::from_str(&json)
+            .ok()
+            .as_ref()
+            .and_then(contextual_identities::Container::from_json);
+        if let Some(container) = container {
+            report(ctx, on_json, &container.to_identity_json().to_string());
+        }
+    });
+}
+
+/// Whether the extension has the contextualIdentities permission.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_has_contextual_identities(extension: &FfiExtension) -> bool {
+    extension.extension.manifest.permissions.has("contextualIdentities")
+}
+
 /// The answer to cookies.set() once the Hub set the cookie of the JSON that web_extensions_extension_cookies_request()
 /// gave, with the cookie that the jar kept, as JSON that cookies::JarCookie::from_json() reads, or empty if the jar
 /// refused it: calls `on_answer` with the JSON of the result, or an error.
@@ -2591,6 +2739,8 @@ pub struct FfiWebRequest {
     pub tab_id: i64,
     /// The ID of the window of that tab, or -1.
     pub window_id: i64,
+    /// The ID of the container that the request is made in, or 0 if it is in none.
+    pub container: u32,
     /// The URL that the response redirects to, for onBeforeRedirect, or empty.
     pub redirect_url: FfiBytes,
     /// The error that the request failed with, for onErrorOccurred, or empty.
@@ -2986,6 +3136,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             challenge_headers: request.has_challenge_headers.then_some(challenge_headers.as_slice()),
             tab_id: request.tab_id,
             window_id: request.window_id,
+            container: request.container,
             frame_id: request.frame_id,
             parent_frame_id: request.parent_frame_id,
             redirect_url: (!redirect_url.is_empty()).then_some(redirect_url.as_str()),
@@ -3708,6 +3859,9 @@ pub struct FfiTabsAction {
     /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported, or
     /// Search opens a new window from such a window.
     pub opens_window: bool,
+    /// The ID of the container that Create and OpenWindow open tabs in, or 0 for none, or -1 if Create opens the tab in
+    /// that of the tab it opens from.
+    pub container: i64,
     /// Whether Update has the UI pin the tab, as for `active`.
     pub pinned: i8,
     /// The key of the window that the request is of: the window of the tab that Update pins, of the tab that
@@ -3909,6 +4063,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             is_user_style_sheet: false,
             is_of_scripting_api: false,
             opens_window: false,
+            container: -1,
             pinned: -1,
             window_key: 0,
             window_id: 0,
@@ -3983,12 +4138,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 source_tab,
                 opens_window,
                 placement,
+                container,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
                 action.tab_id = source_tab.unwrap_or(0);
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
                 action.opens_window = *opens_window;
+                action.container = container.map_or(-1, i64::from);
                 if let Some(placement) = placement {
                     action.window_key = placement.window_key;
                     if placement.pinned {
@@ -4055,6 +4212,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     is_popup,
                     bounds,
                     is_private,
+                    container,
                     ..
                 } => {
                     action.kind = FfiTabsActionKind::OpenWindow;
@@ -4064,6 +4222,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.urls = urls.as_ptr();
                     action.url_count = urls.len();
                     action.is_popup = *is_popup;
+                    action.container = i64::from(*container);
                     set_window(&mut action, *state, bounds);
                 }
                 tabs::UiRequest::ChangeWindow {

@@ -258,21 +258,8 @@ void hub_create_container(Arguments::CreateContainer& arguments, void* reply)
 bool hub_update_container(u32 container_id, Arguments::UpdateContainer& arguments)
 {
     auto& [name, color, icon] = arguments;
-    auto& registry = WebView::Application::container_registry();
-    auto id = WebView::ContainerId { .value = container_id };
-    auto* container = registry.container(id);
-    if (!container)
-        return false;
-
-    auto name_bytes = name.to_byte_string();
-    if (container->name != name_bytes) {
-        if (auto result = registry.rename_container(id, move(name_bytes)); result.is_error()) {
-            warnln("Unable to rename container {}: {}", container_id, result.error());
-            return false;
-        }
-    }
-    if (auto result = registry.set_container_appearance(id, color.to_byte_string(), icon.to_byte_string()); result.is_error()) {
-        warnln("Unable to change the appearance of container {}: {}", container_id, result.error());
+    if (auto result = WebView::Application::container_registry().update_container({ .value = container_id }, name.to_byte_string(), color.to_byte_string(), icon.to_byte_string()); result.is_error()) {
+        warnln("Unable to change container {}: {}", container_id, result.error());
         return false;
     }
     return true;

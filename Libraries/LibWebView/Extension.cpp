@@ -681,6 +681,65 @@ ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_nam
     return answer;
 }
 
+ExtensionContextualIdentitiesAnswer Extension::handle_contextual_identities_request(StringView function_name, StringView arguments_json, StringView containers_json) const
+{
+    ExtensionContextualIdentitiesAnswer answer;
+    // NB: A page of the extension can still send requests after the extension is unloaded.
+    if (!m_extension) {
+        answer.value = "The extension is not loaded"_string;
+        return answer;
+    }
+    FFI::web_extensions_extension_contextual_identities_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(containers_json), &answer, [](void* context, FFI::FfiContextualIdentitiesAnswer const* ffi_answer) {
+        auto& answer = *static_cast<ExtensionContextualIdentitiesAnswer*>(context);
+        switch (ffi_answer->kind) {
+        case FFI::FfiContextualIdentitiesAnswerKind::Result:
+            answer.kind = ExtensionContextualIdentitiesAnswer::Kind::Result;
+            break;
+        case FFI::FfiContextualIdentitiesAnswerKind::Error:
+            answer.kind = ExtensionContextualIdentitiesAnswer::Kind::Error;
+            break;
+        case FFI::FfiContextualIdentitiesAnswerKind::Create:
+            answer.kind = ExtensionContextualIdentitiesAnswer::Kind::Create;
+            break;
+        case FFI::FfiContextualIdentitiesAnswerKind::Update:
+            answer.kind = ExtensionContextualIdentitiesAnswer::Kind::Update;
+            break;
+        case FFI::FfiContextualIdentitiesAnswerKind::Remove:
+            answer.kind = ExtensionContextualIdentitiesAnswer::Kind::Remove;
+            break;
+        case FFI::FfiContextualIdentitiesAnswerKind::Move:
+            answer.kind = ExtensionContextualIdentitiesAnswer::Kind::Move;
+            break;
+        }
+        answer.value = string_of(ffi_answer->value);
+        answer.container = {
+            .id = { .value = ffi_answer->container },
+            .name = string_view_of(ffi_answer->name),
+            .color = string_view_of(ffi_answer->color),
+            .icon = string_view_of(ffi_answer->icon),
+        };
+        for (size_t index = 0; index < ffi_answer->moved_count; ++index)
+            answer.moved.append({ .value = ffi_answer->moved[index] });
+        if (ffi_answer->position >= 0)
+            answer.position = static_cast<size_t>(ffi_answer->position);
+    });
+    return answer;
+}
+
+bool Extension::has_contextual_identities() const
+{
+    return m_extension && FFI::web_extensions_extension_has_contextual_identities(m_extension);
+}
+
+String Extension::contextual_identity_json(StringView container_json)
+{
+    String json;
+    FFI::web_extensions_contextual_identity_json(bytes_of(container_json), &json, [](void* context, FFI::FfiBytes string) {
+        *static_cast<String*>(context) = string_of(string);
+    });
+    return json;
+}
+
 ExtensionAPIAnswer Extension::cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const
 {
     if (!m_extension)
@@ -1074,6 +1133,8 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .from_cache = request.from_cache,
         .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
         .window_id = window_id.has_value() ? static_cast<i64>(*window_id) : -1,
+        // FIXME: Tell the container of a request that is for no tab, such as one of a service worker.
+        .container = tab.has_value() && tab->session().container_id().has_value() ? tab->session().container_id()->value : 0u,
         .redirect_url = bytes_of(redirect_url),
         .error = bytes_of(request.error),
         .frame_id = static_cast<i64>(request.frame_id),
@@ -1367,6 +1428,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->frame_id_count > 0)
             action.frame_ids.append(ffi_action->frame_ids, ffi_action->frame_id_count);
         action.opens_window = ffi_action->opens_window;
+        if (ffi_action->container >= 0)
+            action.container = static_cast<u32>(ffi_action->container);
         if (ffi_action->pinned >= 0)
             action.pinned = ffi_action->pinned > 0;
         action.window_key = ffi_action->window_key;

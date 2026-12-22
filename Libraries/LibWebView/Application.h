@@ -371,9 +371,12 @@ public:
     ErrorOr<Container> create_container(ByteString name, ByteString color, ByteString icon);
     // Wipes everything kept for a container, then forgets it. Its views must be closed first.
     ErrorOr<void> remove_container(ContainerId);
+    // Closes the views of the container first, without asking their pages, and calls `on_done` once it is removed.
+    void close_and_remove_container(ContainerId, Function<void(ErrorOr<void>)> on_done);
 
     // Lends the site permissions of a container. One whose session is not open has them read from its file for the
     // callback, as opening the session would open every database of the container too.
+    // Calls back without a container that is being removed.
     void with_permissions_of_container(ContainerId, Function<void(PermissionManager&)> const&);
 
     // If the user has the site of the URL always open in another container than the view's, opens the URL in a new tab
@@ -509,6 +512,8 @@ public:
         Yes,
     };
     virtual Optional<ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab, ViewImplementation const* = nullptr, MayBePrivate = MayBePrivate::Yes) const { return {}; }
+    // Opens the tab in the session, which is not private, in the window of the related view or else the active one.
+    virtual Optional<ViewImplementation&> open_blank_new_tab_in_session(NonnullRefPtr<BrowsingSession>, Web::HTML::ActivateTab, [[maybe_unused]] ViewImplementation const* related_view) const { return {}; }
     virtual void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab, ViewImplementation const* source_view = nullptr) const;
     virtual void open_urls_in_new_tabs(ReadonlySpan<URL::URL>) const;
     virtual void open_url_in_new_window(URL::URL const&, IsPrivate) { }
@@ -1029,6 +1034,8 @@ private:
     HashMap<u32, WeakPtr<BrowsingSession>> m_container_sessions;
     // The containers whose session cookies are of this run already.
     HashTable<u32> m_containers_opened_in_run;
+    // What waits for the views of a container to close, by its ID, which no new view opens in meanwhile.
+    HashMap<u32, Vector<Function<void(ErrorOr<void>)>>> m_container_removals;
     // NB: Held for the whole run, see BrowserOptions::container_name.
     RefPtr<BrowsingSession> m_container_session_of_run;
     HashMap<int, WeakPtr<BrowsingSession>> m_request_server_client_sessions;

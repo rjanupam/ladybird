@@ -696,7 +696,7 @@ impl RegisteredContentScripts {
         let run_at = optional_run_at(options)?.unwrap_or(RunAt::DocumentIdle);
         let world = optional_world(options)?.unwrap_or(ContentScriptWorld::Isolated);
         let is_user_style_sheet = optional_is_user_style_sheet(options)?.unwrap_or(false);
-        // NB: The browser has no containers, so the only cookie store is the default one.
+        // FIXME: Run a script only in the tabs of the containers whose stores it names, once a page knows its container.
         match options.get("cookieStoreId") {
             None | Some(Value::Null) => {}
             Some(Value::String(id)) if id == "firefox-default" => {}

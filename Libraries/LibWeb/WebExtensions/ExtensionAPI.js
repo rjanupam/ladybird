@@ -213,6 +213,9 @@
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onCookieChanged = makeEvent();
+    const onContextualIdentityCreated = makeEvent();
+    const onContextualIdentityUpdated = makeEvent();
+    const onContextualIdentityRemoved = makeEvent();
     const onDownloadCreated = makeEvent();
     const onDownloadChanged = makeEvent();
     const onDownloadErased = makeEvent();
@@ -1524,6 +1527,18 @@
         }
         if (text === "cookies.onChanged") {
             dispatchEvent(onCookieChanged, JSONParse(json));
+            return;
+        }
+        if (text === "contextualIdentities.onCreated") {
+            dispatchEvent(onContextualIdentityCreated, JSONParse(json));
+            return;
+        }
+        if (text === "contextualIdentities.onUpdated") {
+            dispatchEvent(onContextualIdentityUpdated, JSONParse(json));
+            return;
+        }
+        if (text === "contextualIdentities.onRemoved") {
+            dispatchEvent(onContextualIdentityRemoved, JSONParse(json));
             return;
         }
         if (text === "settings.onChange") {
@@ -2912,6 +2927,22 @@
                 remove: cookiesFunction("remove"),
                 getAllCookieStores: cookiesFunction("getAllCookieStores", () => []),
                 onChanged: onCookieChanged.event,
+            };
+        }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities
+        if (hasPermission("contextualIdentities")) {
+            const identitiesFunction = hubFunctions("contextualIdentities", takesCallbacks);
+            const firstTwoArguments = args => [args[0], args[1]];
+            api.contextualIdentities = {
+                get: identitiesFunction("get"),
+                query: identitiesFunction("query"),
+                create: identitiesFunction("create"),
+                update: identitiesFunction("update", firstTwoArguments),
+                remove: identitiesFunction("remove"),
+                move: identitiesFunction("move", firstTwoArguments),
+                onCreated: onContextualIdentityCreated.event,
+                onUpdated: onContextualIdentityUpdated.event,
+                onRemoved: onContextualIdentityRemoved.event,
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads

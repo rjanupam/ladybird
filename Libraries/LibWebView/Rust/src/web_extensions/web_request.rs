@@ -20,6 +20,7 @@ use libwebcommon_rust::fetch::request_body::RequestBody;
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
 
+use super::cookies::store_id;
 use super::extension_uuids::MAX_BLOCKING_LISTENERS_LENGTH;
 use super::manifest::Manifest;
 use super::parse_url;
@@ -178,6 +179,8 @@ pub struct RequestInfo<'a> {
     pub tab_id: i64,
     /// The ID of the window of that tab, or -1.
     pub window_id: i64,
+    /// The ID of the container of that tab, or 0 if it is in none.
+    pub container: u32,
     /// The frame that the request is for, 0 for a top-level one, and its parent, or -1.
     pub frame_id: i64,
     pub parent_frame_id: i64,
@@ -786,6 +789,7 @@ impl WebRequestListeners {
         details.insert("method".to_owned(), json!(request.method));
         details.insert("type".to_owned(), json!(resource_type));
         details.insert("tabId".to_owned(), json!(request.tab_id));
+        details.insert("cookieStoreId".to_owned(), json!(store_id(request.container)));
         details.insert("frameId".to_owned(), json!(request.frame_id));
         details.insert("parentFrameId".to_owned(), json!(request.parent_frame_id));
         details.insert("incognito".to_owned(), json!(request.incognito));
@@ -1229,6 +1233,7 @@ mod tests {
             challenge_headers: None,
             tab_id: 3,
             window_id: 7,
+            container: 0,
             frame_id: 0,
             parent_frame_id: -1,
             redirect_url: None,

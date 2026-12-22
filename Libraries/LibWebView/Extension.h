@@ -23,6 +23,7 @@
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
+#include <LibWebView/ContainerRegistry.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
@@ -295,6 +296,27 @@ struct ExtensionTabChanges {
     bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted && !sharing_state; }
 };
 
+// What the Hub does for a call of the contextualIdentities API, see contextual_identities::Outcome in
+// LibWebView/Rust/src/web_extensions/contextual_identities.rs.
+struct ExtensionContextualIdentitiesAnswer {
+    enum class Kind : u8 {
+        Result,
+        Error,
+        Create,
+        Update,
+        Remove,
+        Move,
+    };
+    Kind kind { Kind::Error };
+    // The JSON of a Result, or the message of an Error.
+    String value;
+    // The container that Update and Remove change, and what Create and Update make of it.
+    Container container;
+    // The containers that Move moves, and their position among the others, if not the end.
+    Vector<ContainerId> moved;
+    Optional<size_t> position;
+};
+
 // What the Hub does for a request of the tabs API.
 struct ExtensionTabsAction {
     // See tabs::Action in LibWebView/Rust/src/web_extensions/tabs.rs.
@@ -352,6 +374,9 @@ struct ExtensionTabsAction {
     // Whether Create resolves with the window of the tab and its tabs, as windows.create() does from a window that no UI
     // reported, or Search opens a new window from such a window.
     bool opens_window { false };
+    // The container that Create and OpenWindow open tabs in, or 0 for none. Without it, Create opens the tab in that of
+    // the tab it opens from.
+    Optional<u32> container;
     // Whether Update has the UI pin the tab or unpin it.
     Optional<bool> pinned;
     // The UI's name for the window that the request is of: of the tab that Update pins, of the tab that ActivateTab
@@ -476,6 +501,11 @@ public:
     // The cookies are those of the jars, and the tabs those of every session. If the private store is open, the IDs of its
     // tabs come apart from them. See cookies::Stores.
     ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<ExtensionTab> tabs, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const;
+    // The contextualIdentities API, on the containers, as JSON, see ExtensionContextualIdentities.cpp.
+    ExtensionContextualIdentitiesAnswer handle_contextual_identities_request(StringView function_name, StringView arguments_json, StringView containers_json) const;
+    bool has_contextual_identities() const;
+    // The ContextualIdentity of the API for the container, as JSON.
+    static String contextual_identity_json(StringView container_json);
     ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
     // `exists` says whether the file at the path is still there.
     ExtensionDownloadsAnswer handle_downloads_request(StringView function_name, StringView arguments_json, Function<bool(StringView path)> const& exists) const;
