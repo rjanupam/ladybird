@@ -373,7 +373,8 @@ public:
     void open_url_in_new_window(URL::URL const&, IsPrivate);
     // Opens a blank tab that an extension asked for from this view: one of the application's, or a view of this view's
     // own if the application has none, as in a headless browser.
-    Optional<ViewImplementation&> open_blank_new_tab_for_extension(Web::HTML::ActivateTab, IsPrivate);
+    // With a session, which is as private as the tab, the tab opens in that one, if the application has tabs of its own.
+    Optional<ViewImplementation&> open_blank_new_tab_for_extension(Web::HTML::ActivateTab, IsPrivate, RefPtr<BrowsingSession> = {});
     void load(Web::HTML::PreparedNavigationDescriptor, WebContentPage::NavigationInitiator);
     void load(WebContentPage::NavigationFromPage);
     void open_navigation_in_new_tab(WebContentPage::NavigationFromPage, Web::HTML::ActivateTab);

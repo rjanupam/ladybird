@@ -12,6 +12,7 @@
 #include <UI/Qt/Tab.h>
 
 #include <QApplication>
+#include <QPointer>
 
 namespace Ladybird {
 
@@ -114,9 +115,23 @@ static bool any_tab_is_in_container(u32 id)
     return false;
 }
 
+// NB: An extension can remove a container that has tabs. The Hub closes those that it knows, which are those that loaded.
+static void close_unloaded_tabs_of_removed_containers()
+{
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        QPointer<BrowserWindow> window = qobject_cast<BrowserWindow*>(widget);
+        for (int i = window ? window->tab_count() - 1 : -1; window && i >= 0; --i) {
+            auto* tab = window->tab_at(i);
+            if (!tab->is_loaded() && tab->container_id().has_value() && !Containers::the().find(*tab->container_id()))
+                window->close_tab_without_keeping_it(i);
+        }
+    }
+}
+
 void Containers::did_change(Vector<Hub::ContainerDescription> containers)
 {
     m_containers = move(containers);
+    close_unloaded_tabs_of_removed_containers();
     emit changed();
 }
 

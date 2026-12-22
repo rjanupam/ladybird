@@ -287,15 +287,20 @@ impl TabAccess {
                             return Err("`incognito` property must match the incognito state of tab".to_owned());
                         }
                         is_private = tab.incognito;
+                        // NB: A tab stays in its container.
+                        if self
+                            .requested_container(object, is_private)?
+                            .is_some_and(|container| container != tab.container)
+                        {
+                            return Err(
+                                "`tabId` may not be used in conjunction with the `cookieStoreId` of another tab"
+                                    .to_owned(),
+                            );
+                        }
                         Some(id)
                     }
                 };
-                if let Some(store) = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty()) {
-                    if tab_id.is_some() && store != super::cookies::session_store_id(is_private) {
-                        return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
-                    }
-                    self.check_cookie_store(store, is_private)?;
-                }
+                let container = self.requested_container(object, is_private)?;
                 if tab_id.is_some() && requested_url.is_some() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
                 }
@@ -324,6 +329,7 @@ impl TabAccess {
                         is_popup,
                         bounds,
                         is_private,
+                        container: container.unwrap_or(0),
                     }));
                 }
                 if urls.len() > 1
@@ -345,6 +351,7 @@ impl TabAccess {
                     allow_scripts_to_close,
                     opens_window: true,
                     placement: None,
+                    container,
                 })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/update

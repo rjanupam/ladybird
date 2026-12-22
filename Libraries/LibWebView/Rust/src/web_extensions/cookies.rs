@@ -32,6 +32,17 @@ pub fn store_id(container: u32) -> String {
     }
 }
 
+/// The ID of the container whose cookies the store with the ID keeps, or 0 for the store of the tabs in no container. None
+/// if the ID is of no such store, though the container itself may not exist.
+pub fn container_of_store_id(id: &str) -> Option<u32> {
+    if id == DEFAULT_STORE_ID {
+        return Some(0);
+    }
+    id.strip_prefix(CONTAINER_STORE_ID_PREFIX)
+        .and_then(|container| container.parse().ok())
+        .filter(|container| *container != 0 && store_id(*container) == id)
+}
+
 /// The ID of the store of the cookies of private sessions, which only extensions that run in private windows may use.
 pub const PRIVATE_STORE_ID: &str = "firefox-private";
 
@@ -48,7 +59,9 @@ pub(super) fn check_store(store: &str, is_private: bool, has_cookies_permission:
             Err("Illegal to set private cookieStoreId in a non-private window".to_owned())
         }
         DEFAULT_STORE_ID | PRIVATE_STORE_ID => Ok(()),
-        _ if store.starts_with("firefox-container-") => Err("Contextual identities are currently disabled".to_owned()),
+        _ if store.starts_with("firefox-container-") => {
+            Err("Contextual identities are not supported for downloads".to_owned())
+        }
         _ => Err(format!("Illegal cookieStoreId: {store}")),
     }
 }
@@ -394,14 +407,10 @@ fn required_string<'a>(details: &'a Map<String, Value>, key: &str) -> Result<&'a
 fn store(details: &Map<String, Value>, access: &CookieAccess, stores: &Stores) -> Result<Store, String> {
     let is_private = match optional_string(details, "storeId")? {
         None => stores.caller_is_private,
-        Some(DEFAULT_STORE_ID) => false,
         Some(PRIVATE_STORE_ID) => true,
         // NB: Whether the container exists is for the Hub to check, which gives no cookies of one that does not.
         Some(other) => {
-            return Ok(other
-                .strip_prefix(CONTAINER_STORE_ID_PREFIX)
-                .and_then(|id| id.parse().ok())
-                .filter(|id| *id != 0 && store_id(*id) == other)
+            return Ok(container_of_store_id(other)
                 .map_or_else(|| Store::Missing(other.chars().take(64).collect()), Store::Of));
         }
     };

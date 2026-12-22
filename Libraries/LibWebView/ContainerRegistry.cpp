@@ -194,7 +194,7 @@ ErrorOr<Container> ContainerRegistry::create_container(ByteString name, ByteStri
     return container;
 }
 
-ErrorOr<void> ContainerRegistry::rename_container(ContainerId id, ByteString name)
+ErrorOr<void> ContainerRegistry::update_container(ContainerId id, ByteString name, ByteString color, ByteString icon)
 {
     if (name.is_empty())
         return Error::from_string_literal("A container needs a name");
@@ -205,21 +205,31 @@ ErrorOr<void> ContainerRegistry::rename_container(ContainerId id, ByteString nam
 
     auto containers = m_containers;
     containers[*index].name = move(name);
-    auto changed_container = containers[*index];
-    return commit(move(containers), m_next_id, ContainerChange::Updated, changed_container);
-}
-
-ErrorOr<void> ContainerRegistry::set_container_appearance(ContainerId id, ByteString color, ByteString icon)
-{
-    auto index = index_of(id);
-    if (!index.has_value())
-        return Error::from_string_literal("No such container");
-
-    auto containers = m_containers;
     containers[*index].color = color.is_empty() ? ByteString { default_container_color } : move(color);
     containers[*index].icon = icon.is_empty() ? ByteString { default_container_icon } : move(icon);
     auto changed_container = containers[*index];
     return commit(move(containers), m_next_id, ContainerChange::Updated, changed_container);
+}
+
+ErrorOr<void> ContainerRegistry::move_containers(ReadonlySpan<ContainerId> ids, Optional<size_t> position)
+{
+    if (ids.is_empty())
+        return {};
+    auto containers = m_containers;
+    Vector<Container> moved;
+    for (auto const& id : ids) {
+        auto index = containers.find_first_index_if([&](auto const& container) { return container.id == id; });
+        if (!index.has_value())
+            return Error::from_string_literal("No such container");
+        moved.append(containers.take(*index));
+    }
+    auto insertion_index = position.value_or(containers.size());
+    if (insertion_index > containers.size())
+        return Error::from_string_literal("No such position");
+    auto first_moved_container = moved.first();
+    for (auto& container : moved)
+        containers.insert(insertion_index++, move(container));
+    return commit(move(containers), m_next_id, ContainerChange::Moved, first_moved_container);
 }
 
 ErrorOr<void> ContainerRegistry::remove_container(ContainerId id)
