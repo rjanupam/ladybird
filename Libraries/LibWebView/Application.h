@@ -295,6 +295,13 @@ public:
     virtual void extensions_did_change() { }
     // Whatever made the change, such as the UI or an extension. An application with a UI tells it of the containers here.
     virtual void containers_did_change(ContainerChange, Container const&);
+    // Opens a URL that the view was about to show in a new tab of the container instead, in place of the view's own tab
+    // if that has shown nothing yet. Returns false if there is no UI to open one.
+    enum class ReplacesSourceTab : u8 {
+        No,
+        Yes,
+    };
+    virtual bool open_url_in_container_instead([[maybe_unused]] ViewImplementation const& source_view, URL::URL const&, ContainerId, ReplacesSourceTab) { return false; }
     // Asks the user whether to install the extension, which the UI answers with answer_extension_install(). A browser
     // without a UI installs nothing.
     virtual void show_extension_install_prompt(ExtensionInstallPrompt const&);
@@ -368,6 +375,10 @@ public:
     // Lends the site permissions of a container. One whose session is not open has them read from its file for the
     // callback, as opening the session would open every database of the container too.
     void with_permissions_of_container(ContainerId, Function<void(PermissionManager&)> const&);
+
+    // If the user has the site of the URL always open in another container than the view's, opens the URL in a new tab
+    // there and returns true. The view's own navigation to it is then to end where it is.
+    bool open_in_container_of_site(ViewImplementation const& source_view, URL::URL const&);
 
     // Once no view shows a container any more, its RequestServers are retired, so that its session closes when the
     // last of its processes exits rather than at the end of the run.

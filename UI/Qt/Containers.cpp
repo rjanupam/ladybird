@@ -83,6 +83,22 @@ Optional<u32> Containers::if_not_removed(Optional<u32> id)
     return id;
 }
 
+Optional<String> Containers::site_of(URL::URL const& url)
+{
+    if (!url.scheme().is_one_of("http"sv, "https"sv))
+        return {};
+    return MUST(String::from_utf8(url.serialized_host()));
+}
+
+Hub::ContainerDescription const* Containers::container_of_site(String const& host) const
+{
+    for (auto const& container : m_containers) {
+        if (container.sites.contains_slow(host))
+            return &container;
+    }
+    return nullptr;
+}
+
 static bool any_tab_is_in_container(u32 id)
 {
     for (auto* widget : QApplication::topLevelWidgets()) {
@@ -127,6 +143,11 @@ bool Containers::remove(u32 id)
     if (any_tab_is_in_container(id))
         return false;
     return HubConnection::the().remove_container(id);
+}
+
+bool Containers::assign_site(String const& host, Optional<u32> id)
+{
+    return HubConnection::the().assign_site_to_container(host, id);
 }
 
 }

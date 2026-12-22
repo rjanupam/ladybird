@@ -219,6 +219,10 @@ public:
     // Whether the view is the popup of a WebExtension's toolbar button, which is sized to fit its content.
     bool is_extension_popup() const { return m_is_extension_popup; }
     Optional<u64> extension_sidebar_window() const { return m_extension_sidebar_window; }
+
+    // The user picked this view's container for the site, so it stays here even if it always opens in another.
+    void keep_site_in_its_container(ByteString host) { m_sites_kept_in_container.set(move(host)); }
+    bool keeps_site_in_its_container(ByteString const& host) const { return m_sites_kept_in_container.contains(host); }
     // Whether WebDriver sees the view as a window: a view that another view owns, or a background page, it does not.
     bool is_exposed_to_webdriver() const { return !m_owner_view_id.has_value() && !m_is_extension_background_page && !m_extension_sidebar_window.has_value(); }
     // The view whose tab this view is part of, which is none for a view whose owner is gone or that has left its tab.
@@ -1572,6 +1576,7 @@ protected:
     bool m_is_extension_background_page { false };
     bool m_is_extension_popup { false };
     Optional<u64> m_extension_sidebar_window;
+    HashTable<ByteString> m_sites_kept_in_container;
     bool m_accepts_input { true };
     // NB: Counted so that whether this view owns another is known without looking at every view.
     size_t m_owned_view_count { 0 };

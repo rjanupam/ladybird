@@ -109,6 +109,8 @@ void RemoteView::retry_opening_view()
         HubConnection::the().async_view_set_reports_session_history(view_id(), true);
     if (auto discarded_tab_state_id = exchange(m_discarded_tab_state_id_once_opened, {}); discarded_tab_state_id.has_value())
         restore_state_of_discarded_tab(*discarded_tab_state_id);
+    for (auto& host : exchange(m_sites_to_keep_in_container_once_opened, {}))
+        HubConnection::the().async_view_keep_site_in_its_container(view_id(), move(host));
     if (auto snapshot = exchange(m_session_history_snapshot_once_opened, {}); snapshot.has_value()) {
         if (auto result = restore_session_history_from_snapshot(snapshot.release_value()); result.is_error())
             dbgln("Unable to restore the session history of a tab: {}", result.error());
@@ -127,6 +129,15 @@ void RemoteView::release_navigation_once_opened()
     if (auto const* navigation = m_navigation_once_opened->get_pointer<Web::HTML::PreparedNavigationDescriptor>())
         release_held_source_of_navigation(navigation->navigation_id);
     m_navigation_once_opened.clear();
+}
+
+void RemoteView::keep_site_in_its_container(URL::URL const& url)
+{
+    if (m_view_id == 0) {
+        m_sites_to_keep_in_container_once_opened.append(MUST(String::from_utf8(url.serialized_host())));
+        return;
+    }
+    HubConnection::the().async_view_keep_site_in_its_container(view_id(), MUST(String::from_utf8(url.serialized_host())));
 }
 
 void RemoteView::load_new_tab_page()

@@ -141,6 +141,7 @@ private:
     NavigationPopulationResult m_result;
     // The ids DevTools knows the navigation's RequestServer requests by.
     HashMap<Web::Fetch::Engine::TransportId, u64> m_devtools_request_ids;
+    bool m_was_opened_in_another_container { false };
     bool m_cancelled { false };
     // Whether the response is one of a service worker that has no URL of the origin of the request.
     bool m_service_worker_response_has_no_url { false };

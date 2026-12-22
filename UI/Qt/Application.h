@@ -151,6 +151,8 @@ public:
     void open_new_container_tab(Optional<u32> container_id);
     // NB: Only from a normal window, as a private one has no containers.
     void open_url_in_new_container_tab(RemoteView const& source_view, URL::URL const& url, Optional<u32> container_id);
+    // The site of the URL always opens in the container, so the Hub did not load it in the source view.
+    void open_url_in_container_instead(URL::URL const& url, u32 container_id, u64 source_view_id, bool replaces_source_tab);
     void show_containers_dialog(QWidget* parent);
     BrowserWindow& open_new_window(WebView::IsPrivate);
     enum class ReopenClosedWindow {

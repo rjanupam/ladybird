@@ -904,6 +904,14 @@ Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab
     return tab;
 }
 
+Tab& BrowserWindow::new_tab_in_picked_container(URL::URL const& url, Web::HTML::ActivateTab activate_tab, TabLocation location, Optional<u32> container_id)
+{
+    auto& tab = create_new_tab(activate_tab, location, {}, container_id);
+    tab.view().keep_site_in_its_container(url);
+    tab.navigate(url);
+    return tab;
+}
+
 void BrowserWindow::open_new_tab(TabLocation location, Optional<u32> container_id)
 {
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it

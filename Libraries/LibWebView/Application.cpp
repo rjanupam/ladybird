@@ -47,6 +47,7 @@
 #include <LibURL/Site.h>
 #include <LibWebCommon/CSS/PropertyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Loader/UserAgent.h>
@@ -2128,6 +2129,24 @@ void Application::with_permissions_of_container(ContainerId id, Function<void(Pe
         }
     }
     callback(*PermissionManager::create_for_ordinary_session(container_permissions_path(id)));
+}
+
+bool Application::open_in_container_of_site(ViewImplementation const& source_view, URL::URL const& url)
+{
+    // NB: A run whose views all are in one container was asked for by name, and stays in it.
+    if (m_container_session_of_run || source_view.is_private() == IsPrivate::Yes || !url.scheme().is_one_of("http"sv, "https"sv))
+        return false;
+    auto host = url.serialized_host().to_byte_string();
+    auto container = m_container_registry->container_of_site(host);
+    if (!container.has_value() || container == source_view.session().container_id() || source_view.keeps_site_in_its_container(host))
+        return false;
+
+    // NB: A tab that was opened just for this URL would otherwise be left behind blank.
+    auto const& traversable = source_view.traversable();
+    auto const& document_url = traversable.active_document_url();
+    auto shows_nothing_yet = traversable.session_history().used_step_count() <= 1
+        && (Web::HTML::url_matches_about_blank(document_url) || document_url == extension_registry().new_tab_page_url(source_view.is_private(), settings().new_tab_page_url()));
+    return open_url_in_container_instead(source_view, url, *container, shows_nothing_yet ? ReplacesSourceTab::Yes : ReplacesSourceTab::No);
 }
 
 static void notify_settings_pages(Function<void(SettingsUI&)> const& callback)

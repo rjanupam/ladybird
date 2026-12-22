@@ -287,6 +287,17 @@ bool hub_remove_container(u32 container_id)
     return true;
 }
 
+bool hub_assign_site_to_container(Arguments::AssignSiteToContainer& arguments)
+{
+    auto& [host, container_id] = arguments;
+    auto id = container_id.map([](auto value) { return WebView::ContainerId { .value = value }; });
+    if (auto result = WebView::Application::container_registry().assign_site(host.to_byte_string(), id); result.is_error()) {
+        warnln("Unable to change the container that '{}' always opens in: {}", host, result.error());
+        return false;
+    }
+    return true;
+}
+
 void hub_add_web_ui_page(Arguments::AddWebUiPage& arguments)
 {
     auto& [host, title] = arguments;
@@ -828,6 +839,11 @@ void hub_view_load(View* view, Arguments::ViewLoad& arguments)
     if (!url.has_value())
         url = Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
     view->load_from_browser_ui(*url, history_behavior);
+}
+
+void hub_view_keep_site_in_its_container(View* view, Arguments::ViewKeepSiteInItsContainer& arguments)
+{
+    view->keep_site_in_its_container(arguments.host.to_byte_string());
 }
 
 void hub_view_check_single_word_search(View* view, u64 lookup_id, Arguments::ViewCheckSingleWordSearch& arguments)

@@ -338,6 +338,11 @@ void HubConnection::view_request_dictionary_lookup(u64 view_id, WebView::Diction
         view->on_request_dictionary_lookup(lookup, position);
 }
 
+void HubConnection::app_open_url_in_container_instead(URL::URL url, u32 container_id, u64 source_view_id, bool replaces_source_tab)
+{
+    Application::the().open_url_in_container_instead(url, container_id, source_view_id, replaces_source_tab);
+}
+
 void HubConnection::app_open_url_in_new_tab(URL::URL url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private)
 {
     Application::the().open_url_in_new_tab(url, activate_tab, source_view_id, is_private);

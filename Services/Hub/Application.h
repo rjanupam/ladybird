@@ -103,6 +103,7 @@ private:
     void send_extension_actions_to_ui();
     void send_extension_shortcuts_to_ui();
     virtual void containers_did_change(WebView::ContainerChange, WebView::Container const&) override;
+    virtual bool open_url_in_container_instead(WebView::ViewImplementation const& source_view, URL::URL const&, WebView::ContainerId, ReplacesSourceTab) override;
     virtual void show_extension_install_prompt(WebView::ExtensionInstallPrompt const&) override;
     virtual void show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const&) override;
     virtual void close_extension_permission_prompt(u64 request_id) override;

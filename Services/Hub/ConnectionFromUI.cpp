@@ -132,11 +132,15 @@ Vector<ContainerDescription> ConnectionFromUI::containers()
 {
     Vector<ContainerDescription> descriptions;
     for (auto const& container : WebView::Application::container_registry().containers()) {
+        Vector<String> sites;
+        for (auto const& site : container.sites)
+            sites.append(MUST(String::from_byte_string(site)));
         descriptions.append({
             .id = container.id.value,
             .name = MUST(String::from_byte_string(container.name)),
             .color = MUST(String::from_byte_string(container.color)),
             .icon = MUST(String::from_byte_string(container.icon)),
+            .sites = move(sites),
         });
     }
     return descriptions;
