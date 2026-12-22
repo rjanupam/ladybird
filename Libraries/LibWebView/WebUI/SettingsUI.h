@@ -51,6 +51,8 @@ public:
     virtual ~SettingsUI() override;
 
     void default_browser_status_changed(Badge<Application>) { broadcast_settings_change(); }
+    // Their names and colors, or the permissions that sites have in them.
+    void containers_changed(Badge<Application>) { broadcast_settings_change(); }
     void platform_passkeys_did_change();
     void update_website_appearance();
 

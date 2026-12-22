@@ -14,6 +14,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/ContainerRegistry.h>
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
@@ -122,7 +123,29 @@ void SettingsUI::receive_event(FFI::SettingsPageEvent const& event)
         update_times.append({ .is_known = time.has_value(), .milliseconds_since_epoch = time.has_value() ? time->milliseconds_since_epoch() : 0 });
     }
     auto const& permissions = Application::default_session().permission_manager->store_for_page({});
-    FFI::webview_settings_page_receive(m_page, &event, &settings.settings_for_page({}), &permissions, facts, update_times.data(), update_times.size());
+    auto const& container_list = Application::container_registry().containers();
+    Vector<FFI::FfiContainerPermissions> containers;
+    containers.ensure_capacity(container_list.size());
+    Function<void(size_t)> call_with_containers = [&](size_t index) {
+        if (index == container_list.size()) {
+            FFI::webview_settings_page_receive(m_page, &event, &settings.settings_for_page({}), &permissions, containers.data(), containers.size(), facts, update_times.data(), update_times.size());
+            return;
+        }
+        auto const& container = container_list[index];
+        bool entered = false;
+        application.with_permissions_of_container(container.id, [&](PermissionManager& manager) {
+            entered = true;
+            containers.append({
+                .id = container.id.value,
+                .name = ffi_bytes(container.name),
+                .permissions = &manager.store_for_page({}),
+            });
+            call_with_containers(index + 1);
+        });
+        if (!entered)
+            call_with_containers(index + 1);
+    };
+    call_with_containers(0);
 
     // An action can lead to this page being closed.
     NonnullRefPtr protector { *this };
@@ -157,7 +180,16 @@ void SettingsUI::perform_action(FFI::SettingsPageAction const& action)
         auto const& site = action.set_site_decision;
         auto decision = site.has_decision ? static_cast<PermissionDecision>(site.decision) : Optional<PermissionDecision> {};
         auto origin = URL::Parser::basic_parse(string_view(site.origin)).release_value().origin();
-        Application::default_session().permission_manager->set_decision(static_cast<Web::Permissions::PermissionName>(site.permission), origin, decision);
+        auto permission = static_cast<Web::Permissions::PermissionName>(site.permission);
+        if (site.has_container) {
+            application.with_permissions_of_container({ .value = site.container }, [&](PermissionManager& manager) {
+                manager.set_decision(permission, origin, decision);
+            });
+            // NB: Nothing observes the permissions of a container that is not open.
+            broadcast_settings_change();
+        } else {
+            Application::default_session().permission_manager->set_decision(permission, origin, decision);
+        }
         break;
     }
     case Tag::DownloadContentBlockerListIfNeeded:

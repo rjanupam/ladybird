@@ -41,12 +41,20 @@ pub struct ListUpdateTime {
     pub milliseconds_since_epoch: i64,
 }
 
+/// The site permissions of a container.
+pub struct ContainerPermissions<'a> {
+    pub id: u32,
+    pub name: &'a str,
+    pub permissions: &'a PermissionStore,
+}
+
 /// What the page shows of the browser besides its settings.
 pub struct Browser<'a> {
     pub facts: BrowserFacts,
     /// By the index of the list in the settings.
     pub list_update_times: &'a [ListUpdateTime],
     pub permissions: &'a PermissionStore,
+    pub containers: &'a [ContainerPermissions<'a>],
 }
 
 #[repr(C)]
@@ -122,6 +130,9 @@ pub enum SettingsPageAction {
     SetSiteDecision {
         permission: PermissionName,
         origin: FfiBytes,
+        has_container: bool,
+        /// Only of meaning if `has_container` is true.
+        container: u32,
         has_decision: bool,
         /// Only of meaning if there is one.
         decision: PermissionDecision,
@@ -210,10 +221,18 @@ impl SettingsPage {
             .push_back(SettingsPageAction::DownloadContentBlockerListIfNeeded(identifier));
     }
 
-    fn set_site_decision(&mut self, permission: PermissionName, origin: &str, decision: Option<PermissionDecision>) {
+    fn set_site_decision(
+        &mut self,
+        permission: PermissionName,
+        origin: &str,
+        container: Option<u32>,
+        decision: Option<PermissionDecision>,
+    ) {
         let action = SettingsPageAction::SetSiteDecision {
             permission,
             origin: self.lend(origin),
+            has_container: container.is_some(),
+            container: container.unwrap_or(0),
             has_decision: decision.is_some(),
             decision: decision.unwrap_or(PermissionDecision::Block),
         };
@@ -444,7 +463,12 @@ impl SettingsPage {
                 setting => {
                     if let Some(name) = setting.and_then(permission_name) {
                         for (origin, _) in browser.permissions.site_decisions(name) {
-                            self.set_site_decision(name, origin.as_str(), None);
+                            self.set_site_decision(name, origin.as_str(), None, None);
+                        }
+                        for container in browser.containers {
+                            for (origin, _) in container.permissions.site_decisions(name) {
+                                self.set_site_decision(name, origin.as_str(), Some(container.id), None);
+                            }
                         }
                     }
                 }
@@ -607,13 +631,22 @@ impl SettingsPage {
                 self.did_change(settings.change(|values| values.set_autoplay_policy_of_site(origin.as_str(), policy)));
             }
         } else if let Some(name) = permission_name(setting) {
+            let container = match data.member("container") {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let Some(id) = integer::<u32>(value) else {
+                        return;
+                    };
+                    Some(id)
+                }
+            };
             let decision = match policy {
                 _ if !adds => None,
                 Some("allow") => Some(PermissionDecision::Allow),
                 Some("block") => Some(PermissionDecision::Block),
                 _ => return,
             };
-            self.set_site_decision(name, origin.as_str(), decision);
+            self.set_site_decision(name, origin.as_str(), container, decision);
         }
     }
 
@@ -800,26 +833,39 @@ fn settings_shown_on_page(settings: &Settings, browser: &Browser) -> Map<String,
         browser.facts.content_blocker_lists_are_updating.into(),
     );
 
-    // The sites that the user allowed or blocked, for each permission.
+    let containers = browser
+        .containers
+        .iter()
+        .map(|container| json!({ "id": container.id, "name": container.name }));
+    insert("containers", containers.collect());
+
+    // The sites that the user allowed or blocked, for each permission. A container keeps its own.
     let mut site_settings = Map::new();
     site_settings.extend(
         json.get("autoplay")
             .map(|autoplay| ("autoplay".to_owned(), autoplay.clone())),
     );
+    let append_sites = |store: &PermissionStore, container: Option<u32>, name: PermissionName, sites: &mut Vec<Value>| {
+        for (origin, decision) in store.site_decisions(name) {
+            let policy = match decision {
+                PermissionDecision::Allow => "allow",
+                PermissionDecision::AllowOnce => "allow-once",
+                PermissionDecision::Block => "block",
+            };
+            let mut entry = json!({ "filter": origin.as_str(), "policy": policy });
+            if let Some(id) = container {
+                entry["container"] = id.into();
+            }
+            sites.push(entry);
+        }
+    };
     for name in PermissionName::ALL {
-        let sites = browser
-            .permissions
-            .site_decisions(name)
-            .into_iter()
-            .map(|(origin, decision)| {
-                let policy = match decision {
-                    PermissionDecision::Allow => "allow",
-                    PermissionDecision::AllowOnce => "allow-once",
-                    PermissionDecision::Block => "block",
-                };
-                json!({ "filter": origin.as_str(), "policy": policy })
-            });
-        let setting = json!({ "policy": values.permission_policy_name(name), "siteFilters": sites.collect::<Value>() });
+        let mut sites = Vec::new();
+        append_sites(browser.permissions, None, name, &mut sites);
+        for container in browser.containers {
+            append_sites(container.permissions, Some(container.id), name, &mut sites);
+        }
+        let setting = json!({ "policy": values.permission_policy_name(name), "siteFilters": sites });
         site_settings.insert(name.as_str().to_owned(), setting);
     }
     json.insert("siteSettings".to_owned(), site_settings.into());

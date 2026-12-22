@@ -11,7 +11,9 @@ use std::ffi::c_void;
 use serde_json::{Map, Value};
 
 use super::config_variables::{CONFIG_VARIABLE_COUNT, CONFIG_VARIABLES, ConfigVariableId};
-use super::page::{Browser, BrowserFacts, ListUpdateTime, SettingsPage, SettingsPageAction, SettingsPageEvent};
+use super::page::{
+    Browser, BrowserFacts, ContainerPermissions, ListUpdateTime, SettingsPage, SettingsPageAction, SettingsPageEvent,
+};
 use super::{
     Appearance, AutoplayPolicy, BrowsingBehavior, DnsServer, DnsTransport, Environment, ResolvingProxy, Settings,
     SettingsChangeId, SettingsChanges, TabSettings, WindowSettings,
@@ -514,16 +516,27 @@ pub unsafe extern "C" fn webview_settings_page_destroy(page: *mut SettingsPage) 
     abort_on_panic(|| drop(unsafe { Box::from_raw(page) }));
 }
 
+/// The site permissions of a container, lent for the call.
+#[repr(C)]
+pub struct FfiContainerPermissions {
+    pub id: u32,
+    pub name: FfiBytes,
+    pub permissions: *const PermissionStore,
+}
+
 /// Takes in what happened. `webview_settings_page_next_action()` returns what to do about it.
 ///
 /// # Safety
-/// `event` must lend its text for the call, and `list_update_times` must point to `list_update_time_count` times.
+/// `event` must lend its text for the call, `containers` must point to `container_count` containers whose names and
+/// stores live for the call, and `list_update_times` must point to `list_update_time_count` times.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn webview_settings_page_receive(
     page: &mut SettingsPage,
     event: &SettingsPageEvent,
     settings: &mut Settings,
     permissions: &PermissionStore,
+    containers: *const FfiContainerPermissions,
+    container_count: usize,
     facts: BrowserFacts,
     list_update_times: *const ListUpdateTime,
     list_update_time_count: usize,
@@ -533,11 +546,30 @@ pub unsafe extern "C" fn webview_settings_page_receive(
     // SAFETY: As above.
     let json = |bytes: FfiBytes| serde_json::from_slice(unsafe { bytes.as_slice() }).unwrap_or(Value::Null);
     abort_on_panic(|| {
+        // SAFETY: The caller lends the containers, their names, and their stores for the call.
+        let raw_containers = unsafe { ak::slice_from_raw_parts(containers, container_count) };
+        let container_names: Vec<String> = raw_containers.iter().map(|container| text(container.name)).collect();
+        let container_permissions: Vec<_> = raw_containers
+            .iter()
+            .zip(&container_names)
+            .filter_map(|(container, name)| {
+                if container.permissions.is_null() {
+                    return None;
+                }
+                Some(ContainerPermissions {
+                    id: container.id,
+                    name,
+                    // SAFETY: Checked non-null above, and the caller lends the store for the call.
+                    permissions: unsafe { &*container.permissions },
+                })
+            })
+            .collect();
         let browser = Browser {
             facts,
             // SAFETY: The caller lends the times.
             list_update_times: unsafe { ak::slice_from_raw_parts(list_update_times, list_update_time_count) },
             permissions,
+            containers: &container_permissions,
         };
         match *event {
             SettingsPageEvent::Message { name, data } => {

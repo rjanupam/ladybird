@@ -642,11 +642,17 @@ fn describe(action: SettingsPageAction) -> Value {
         SetSiteDecision {
             permission,
             origin,
+            has_container,
+            container,
             has_decision,
             decision,
         } => {
             let decision = has_decision.then(|| format!("{decision:?}"));
-            json!(["decide", permission.as_str(), text(origin), decision])
+            if has_container {
+                json!(["decide", permission.as_str(), text(origin), container, decision])
+            } else {
+                json!(["decide", permission.as_str(), text(origin), decision])
+            }
         }
         DownloadContentBlockerListIfNeeded(identifier) => json!(["download", text(identifier)]),
         UpdateContentBlockerLists => json!("update"),
@@ -711,6 +717,7 @@ impl TestPage {
             facts: self.facts,
             list_update_times: &[],
             permissions: &self.permissions,
+            containers: &[],
         };
         self.page.receive_message(name, &data, &mut self.settings, &browser);
         self.actions()
@@ -725,6 +732,7 @@ impl TestPage {
             facts: self.facts,
             list_update_times: &[time],
             permissions: &self.permissions,
+            containers: &[],
         };
         self.page.send_changes(&self.settings, &browser);
         self.actions()
@@ -922,6 +930,74 @@ fn site_settings_go_to_autoplay_or_the_permissions() {
     );
     assert!(page.settings.values.blocked_permissions[PermissionName::Camera as usize]);
     assert_eq!(page.settings.values.autoplay_policy, AutoplayPolicy::AllowAudioAndVideo);
+}
+
+#[test]
+fn container_site_permissions_are_shown_and_changed() {
+    let mut page = TestPage::new(false);
+    let container_permissions = PermissionStore::for_ordinary_session(page.directory.path.join("Container.json"));
+    let origin = SiteOrigin::from_serialized("https://example.com");
+    let _ = page
+        .permissions
+        .set_decision(PermissionName::Camera, origin.as_ref(), Some(PermissionDecision::Allow));
+    let _ = container_permissions.set_decision(
+        PermissionName::Camera,
+        origin.as_ref(),
+        Some(PermissionDecision::Block),
+    );
+    let containers = [ContainerPermissions {
+        id: 7,
+        name: "Work",
+        permissions: &container_permissions,
+    }];
+    let browser = Browser {
+        facts: page.facts,
+        list_update_times: &[],
+        permissions: &page.permissions,
+        containers: &containers,
+    };
+
+    page.page
+        .receive_message("loadCurrentSettings", &json!(null), &mut page.settings, &browser);
+    let messages = page.actions();
+    let shown = &messages[0][1];
+    assert_eq!(shown["containers"], json!([{ "id": 7, "name": "Work" }]));
+    assert_eq!(
+        shown["siteSettings"]["camera"]["siteFilters"],
+        json!([
+            { "filter": "https://example.com", "policy": "allow" },
+            { "filter": "https://example.com", "container": 7, "policy": "block" },
+        ])
+    );
+
+    let add = json!({ "setting": "camera", "filter": "https://example.com", "container": 7, "policy": "allow" });
+    page.page
+        .receive_message("addSiteSettingFilter", &add, &mut page.settings, &browser);
+    assert_eq!(page.actions(), [json!(["decide", "camera", "https://example.com", 7, "Allow"])]);
+
+    let remove = json!({ "setting": "camera", "filter": "https://example.com", "container": 7 });
+    page.page
+        .receive_message("removeSiteSettingFilter", &remove, &mut page.settings, &browser);
+    assert_eq!(page.actions(), [json!(["decide", "camera", "https://example.com", 7, null])]);
+
+    let bad = json!({ "setting": "camera", "filter": "https://example.com", "container": "work", "policy": "allow" });
+    page.page
+        .receive_message("addSiteSettingFilter", &bad, &mut page.settings, &browser);
+    assert!(page.actions().is_empty());
+
+    page.page.receive_message(
+        "removeAllSiteSettingFilters",
+        &json!({ "setting": "camera" }),
+        &mut page.settings,
+        &browser,
+    );
+    assert_eq!(
+        page.actions(),
+        [
+            json!(["decide", "camera", "https://example.com", null]),
+            json!(["decide", "camera", "https://example.com", 7, null]),
+        ]
+    );
 }
 
 #[test]

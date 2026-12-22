@@ -241,12 +241,6 @@ void hub_view_description(View* view, void* reply)
     return respond(reply, view->current_state());
 }
 
-static void send_containers_to_ui()
-{
-    if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::ContainersChanged>(ConnectionFromUI::containers());
-}
-
 void hub_containers(void* reply)
 {
     return respond(reply, ConnectionFromUI::containers());
@@ -260,7 +254,6 @@ void hub_create_container(Arguments::CreateContainer& arguments, void* reply)
         warnln("Unable to create container '{}': {}", name, container.error());
         return respond(reply, Optional<u32> {});
     }
-    send_containers_to_ui();
     return respond(reply, Optional<u32> { container.value().id.value });
 }
 
@@ -284,7 +277,6 @@ bool hub_update_container(u32 container_id, Arguments::UpdateContainer& argument
         warnln("Unable to change the appearance of container {}: {}", container_id, result.error());
         return false;
     }
-    send_containers_to_ui();
     return true;
 }
 
@@ -294,7 +286,6 @@ bool hub_remove_container(u32 container_id)
         warnln("Unable to remove container {}: {}", container_id, result.error());
         return false;
     }
-    send_containers_to_ui();
     return true;
 }
 

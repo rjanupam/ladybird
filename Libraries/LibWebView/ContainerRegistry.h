@@ -8,6 +8,7 @@
 
 #include <AK/ByteString.h>
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/Types.h>
@@ -26,6 +27,12 @@ struct Container {
     // them agree on what a container looks like.
     ByteString color;
     ByteString icon;
+};
+
+enum class ContainerChange : u8 {
+    Created,
+    Updated,
+    Removed,
 };
 
 // The containers the user made, kept in the profile so that they outlive a run. The registry only names them:
@@ -50,12 +57,15 @@ public:
     ErrorOr<void> set_container_appearance(ContainerId, ByteString color, ByteString icon);
     ErrorOr<void> remove_container(ContainerId);
 
+    // Called once a change took effect, with the container as it is now, or as it was before it was removed.
+    Function<void(ContainerChange, Container const&)> on_change;
+
 private:
     explicit ContainerRegistry(ByteString path);
 
     ErrorOr<void> load();
     ErrorOr<void> save(Vector<Container> const&, u32 next_id) const;
-    ErrorOr<void> commit(Vector<Container>, u32 next_id);
+    ErrorOr<void> commit(Vector<Container>, u32 next_id, ContainerChange, Container const&);
     Optional<size_t> index_of(ContainerId) const;
 
     ByteString m_path;

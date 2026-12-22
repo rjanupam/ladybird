@@ -198,6 +198,13 @@ void Application::extensions_did_change()
         ui->send<Messages::HubClient::NewTabPageOverrideChanged>(extension_registry().new_tab_page_override());
 }
 
+void Application::containers_did_change(WebView::ContainerChange change, WebView::Container const& container)
+{
+    WebView::Application::containers_did_change(change, container);
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::ContainersChanged>(ConnectionFromUI::containers());
+}
+
 void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt)
 {
     auto* ui = ConnectionFromUI::the();

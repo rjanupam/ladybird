@@ -95,11 +95,13 @@ ErrorOr<void> ContainerRegistry::save(Vector<Container> const& containers_to_sav
     return {};
 }
 
-ErrorOr<void> ContainerRegistry::commit(Vector<Container> containers, u32 next_id)
+ErrorOr<void> ContainerRegistry::commit(Vector<Container> containers, u32 next_id, ContainerChange change, Container const& changed_container)
 {
     TRY(save(containers, next_id));
     m_containers = move(containers);
     m_next_id = next_id;
+    if (on_change)
+        on_change(change, changed_container);
     return {};
 }
 
@@ -136,7 +138,7 @@ ErrorOr<Container> ContainerRegistry::create_container(ByteString name, ByteStri
 
     auto containers = m_containers;
     containers.append(container);
-    TRY(commit(move(containers), m_next_id + 1));
+    TRY(commit(move(containers), m_next_id + 1, ContainerChange::Created, container));
     return container;
 }
 
@@ -151,7 +153,8 @@ ErrorOr<void> ContainerRegistry::rename_container(ContainerId id, ByteString nam
 
     auto containers = m_containers;
     containers[*index].name = move(name);
-    return commit(move(containers), m_next_id);
+    auto changed_container = containers[*index];
+    return commit(move(containers), m_next_id, ContainerChange::Updated, changed_container);
 }
 
 ErrorOr<void> ContainerRegistry::set_container_appearance(ContainerId id, ByteString color, ByteString icon)
@@ -163,7 +166,8 @@ ErrorOr<void> ContainerRegistry::set_container_appearance(ContainerId id, ByteSt
     auto containers = m_containers;
     containers[*index].color = color.is_empty() ? ByteString { default_container_color } : move(color);
     containers[*index].icon = icon.is_empty() ? ByteString { default_container_icon } : move(icon);
-    return commit(move(containers), m_next_id);
+    auto changed_container = containers[*index];
+    return commit(move(containers), m_next_id, ContainerChange::Updated, changed_container);
 }
 
 ErrorOr<void> ContainerRegistry::remove_container(ContainerId id)
@@ -173,8 +177,8 @@ ErrorOr<void> ContainerRegistry::remove_container(ContainerId id)
         return Error::from_string_literal("No such container");
 
     auto containers = m_containers;
-    containers.remove(*index);
-    return commit(move(containers), m_next_id);
+    auto removed_container = containers.take(*index);
+    return commit(move(containers), m_next_id, ContainerChange::Removed, removed_container);
 }
 
 }
