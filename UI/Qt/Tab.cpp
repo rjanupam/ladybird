@@ -621,7 +621,12 @@ void Tab::create_tab_context_menu()
     //     in the other. A private window has no containers.
     if (m_window->is_private() == WebView::IsPrivate::No) {
         m_context_menu->addMenu(create_containers_menu("Reopen in Co&ntainer", this, IncludeNoContainer::Yes, [this](Optional<u32> container_id) {
-            m_window->new_tab_from_url(url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this), container_id);
+            m_window->new_tab_in_picked_container(url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this), container_id);
+        }));
+        m_context_menu->addMenu(create_site_container_menu(this, [this] { return url(); }, [this](Optional<u32> container_id) {
+            // NB: The page itself stays where it is, unless the user picked another container for its site.
+            if (container_id.has_value() && container_id != this->container_id())
+                m_window->new_tab_from_url(url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this), container_id);
         }));
     }
     m_context_menu->addAction(m_pin_tab_action);

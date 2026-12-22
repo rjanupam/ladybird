@@ -643,6 +643,18 @@ void NavigationParamsCreation::continue_after_response()
         return;
     }
 
+    // AD-HOC: A site that the user has always open in a container opens in a tab of that container, also when another site
+    //         redirects to it.
+    if (m_navigable.is_top_level_traversable() && entry.document_state.resource.has<Empty>()) {
+        if (auto view = m_navigable.top_level_traversable().view(); view.has_value() && Application::the().open_in_container_of_site(*view, location_url)) {
+            m_was_opened_in_another_container = true;
+            m_fetch_controller->cancel();
+            m_response = Web::Fetch::Infrastructure::Response::network_error("Opened in the container of the site"_string);
+            finish();
+            return;
+        }
+    }
+
     // NB: A fragment that the redirect names itself replaces the entry's fragment directive, which a fragment
     //     inherited from currentURL keeps.
     auto own_location_url = redirect_response->location_url({});
@@ -992,7 +1004,7 @@ void NavigationParamsCreation::finish()
         m_result.navigation_params = m_response->network_error_message().map([](auto const& error_message) {
             return Utf16String::from_utf8(error_message);
         });
-        m_result.was_canceled_by_embedder = m_network_loader->canceled_a_load();
+        m_result.was_canceled_by_embedder = m_was_opened_in_another_container || m_network_loader->canceled_a_load();
         complete();
         return;
     }

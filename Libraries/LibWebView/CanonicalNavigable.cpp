@@ -442,6 +442,17 @@ void CanonicalNavigable::admit_navigation(URL::URL url, Utf16String navigation_i
     if (source.has_value())
         retry.source_page_id = source->page->id();
 
+    // AD-HOC: A site that the user has always open in a container opens in a tab of that container, and this navigation
+    //         ends without a document. One that submits a form goes on, as its data belongs with the page that has it.
+    if (is_top_level_traversable() && start_request.document_resource.has<Empty>()) {
+        if (auto view = top_level_traversable().view(); view.has_value() && Application::the().open_in_container_of_site(*view, url)) {
+            if (auto* webdriver_bidi = WebDriverBiDi::the())
+                webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
+            worker.async_navigation_ended(id(), navigation_id);
+            return;
+        }
+    }
+
     // AD-HOC: Step 25 waits while a navigation being finalized is to activate a document in another page, so that it
     //         runs in the page hosting the navigable once that is settled.
     auto waits_for_worker = has_document_to_activate_in_another_page();

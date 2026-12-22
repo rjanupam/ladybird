@@ -165,6 +165,8 @@ endpoint HubServer
     update_container(u32 container_id, String name, String color, String icon) => (bool updated)
     // NB: Refused while any view still shows the container.
     remove_container(u32 container_id) => (bool removed)
+    // Has the site always open in the container, or with none, wherever it is opened from.
+    assign_site_to_container(String host, Optional<u32> container_id) => (bool assigned)
     ui_did_start() =|
     add_web_ui_page(String host, String title) =|
     send_web_ui_message(u64 web_ui_id, String name, JsonValue data) =|
@@ -327,6 +329,8 @@ endpoint HubServer
     view_enqueue_mouse_event(u64 view_id, u64 input_id, Web::MouseEvent event) =|
     view_enqueue_drag_event(u64 view_id, u64 input_id, Web::DragEvent event) =|
     view_enqueue_pinch_event(u64 view_id, Web::PinchEvent event) =|
+    // The user picked the view's container for the site, so the view shows it even if it always opens in another.
+    view_keep_site_in_its_container(u64 view_id, String host) =|
     view_load(u64 view_id, Optional<URL::URL> url, Web::Bindings::NavigationHistoryBehavior history_behavior) =|
     view_check_single_word_search(u64 view_id, u64 lookup_id, String input) =|
     view_load_html(u64 view_id, ByteString html) =|

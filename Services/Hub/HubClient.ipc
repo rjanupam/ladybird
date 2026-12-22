@@ -353,6 +353,8 @@ struct Hub::ContainerDescription {
     String name;
     String color;
     String icon;
+    // The hosts of the sites that always open in it.
+    Vector<String> sites;
 }
 
 // What the UI needs to know about a view at any time, without having to ask.
@@ -464,6 +466,9 @@ endpoint HubClient
     download_updated(Hub::DownloadState download) =|
     download_removed(u64 id, WebView::IsPrivate is_private) =|
     app_open_url_in_new_tab(URL::URL url, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) =|
+    // The site of the URL always opens in the container, so it does not open in the source view, whose tab the new one
+    // replaces if it has shown nothing yet.
+    app_open_url_in_container_instead(URL::URL url, u32 container_id, u64 source_view_id, bool replaces_source_tab) =|
     app_open_url_in_new_window(URL::URL url, WebView::IsPrivate is_private) =|
     app_open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, Optional<u64> source_view_id, WebView::IsPrivate is_private) =|
     app_open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private) =|

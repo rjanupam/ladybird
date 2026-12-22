@@ -71,6 +71,34 @@ TEST_CASE(an_id_is_never_used_again)
     EXPECT(again.id.value > removed.value);
 }
 
+TEST_CASE(a_site_has_at_most_one_container)
+{
+    auto directory = config_directory("sites"sv);
+    ContainerId work;
+    ContainerId home;
+    {
+        auto registry = ContainerRegistry::create(directory);
+        work = MUST(registry->create_container("Work"sv, {}, {})).id;
+        home = MUST(registry->create_container("Home"sv, {}, {})).id;
+        MUST(registry->assign_site("a.example"sv, work));
+        MUST(registry->assign_site("b.example"sv, work));
+        MUST(registry->assign_site("b.example"sv, home));
+        EXPECT(registry->assign_site({}, home).is_error());
+        EXPECT(registry->assign_site("b.example"sv, ContainerId { .value = 9 }).is_error());
+    }
+    {
+        auto registry = ContainerRegistry::create(directory);
+        EXPECT(registry->container_of_site("a.example"sv) == work);
+        EXPECT(registry->container_of_site("b.example"sv) == home);
+        EXPECT(!registry->container_of_site("sub.a.example"sv).has_value());
+        MUST(registry->assign_site("b.example"sv, {}));
+        MUST(registry->remove_container(work));
+    }
+    auto registry = ContainerRegistry::create(directory);
+    EXPECT(!registry->container_of_site("a.example"sv).has_value());
+    EXPECT(!registry->container_of_site("b.example"sv).has_value());
+}
+
 TEST_CASE(damaged_entries_are_left_out)
 {
     auto directory = config_directory("entries"sv);
@@ -81,12 +109,13 @@ TEST_CASE(damaged_entries_are_left_out)
             { "id": 0, "name": "Zero" },
             { "id": 3 },
             { "id": 4, "name": "" },
-            { "id": 5, "name": "Work" },
+            { "id": 5, "name": "Work", "sites": [7, "", "a.example", "a.example"] },
             { "id": 5, "name": "Twice" }
         ]
     })~~~"sv);
     auto registry = ContainerRegistry::create(directory);
     EXPECT_EQ(registry->containers().size(), 1u);
     EXPECT_EQ(registry->containers()[0].name, "Work"sv);
+    EXPECT_EQ(registry->containers()[0].sites, (Vector<ByteString> { "a.example" }));
     EXPECT_EQ(MUST(registry->create_container("Next"sv, {}, {})).id.value, 6u);
 }

@@ -10,6 +10,7 @@
 #include <AK/StringView.h>
 #include <AK/Vector.h>
 #include <Hub/HubClientEndpoint.h>
+#include <LibURL/URL.h>
 
 #include <QColor>
 #include <QObject>
@@ -34,6 +35,12 @@ public:
     bool update(u32 id, QString const& name, StringView color);
     // NB: Refused while any tab is in the container, also one that waits to load.
     bool remove(u32 id);
+
+    // The host that the containers know the site of the URL by. Only a page of the web is on a site.
+    static Optional<String> site_of(URL::URL const&);
+    Hub::ContainerDescription const* container_of_site(String const& host) const;
+    // Has the site always open in the container, or with none, wherever it is opened from.
+    bool assign_site(String const& host, Optional<u32> id);
 
     // Asks the Hub for the containers, such as at startup.
     void refresh();

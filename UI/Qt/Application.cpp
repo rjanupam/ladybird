@@ -2423,7 +2423,31 @@ void Application::open_url_in_new_container_tab(RemoteView const& source_view, U
     auto* window = window_for_view(source_view);
     if (!window || window->is_private() == WebView::IsPrivate::Yes)
         return;
-    window->new_tab_from_url(url, Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::after_current_tab(), container_id);
+    window->new_tab_in_picked_container(url, Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::after_current_tab(), container_id);
+}
+
+void Application::open_url_in_container_instead(URL::URL const& url, u32 container_id, u64 source_view_id, bool replaces_source_tab)
+{
+    auto* source_window = window_of_view(source_view_id);
+    auto* source_tab = source_window ? source_window->tab_for_view(*RemoteView::find(source_view_id)) : nullptr;
+    if (!source_tab) {
+        if (auto* window = window_for_new_tab({}, WebView::IsPrivate::No))
+            window->new_tab_from_url(url, Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end(), container_id);
+        else
+            new_window({ url }, {}, BrowserWindow::IsPopupWindow::No, WebView::IsPrivate::No, {}, ShowWindow::Yes, {}, {}, container_id);
+        return;
+    }
+
+    auto activate_tab = source_window->current_tab() == source_tab ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No;
+    source_window->new_tab_from_url(url, activate_tab, BrowserWindow::TabLocation::after_tab(*source_tab), container_id);
+    if (replaces_source_tab) {
+        source_window->close_tab_without_keeping_it(source_window->tab_index(source_tab));
+        return;
+    }
+    // NB: The address that the user typed is not the one that the tab shows.
+    auto& view = source_tab->view();
+    if (view.on_url_change)
+        view.on_url_change(view.displayed_url());
 }
 
 OwnPtr<WebView::MediaSessionPlatformBackend> Application::create_media_session_platform_backend()

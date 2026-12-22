@@ -307,6 +307,8 @@ public slots:
     void tab_title_changed(int index, QString const&);
     void tab_favicon_changed(int index, QIcon const& icon);
     void tab_audio_state_changed(int index);
+    // Opens a tab in the container that the user picked for just this once, also if the site always opens in another.
+    Tab& new_tab_in_picked_container(URL::URL const&, Web::HTML::ActivateTab, TabLocation, Optional<u32> container_id);
     Tab& new_tab_from_url(URL::URL const&, Web::HTML::ActivateTab, TabLocation, Optional<u32> container_id = {});
     void open_new_tab(TabLocation = TabLocation::end(), Optional<u32> container_id = {});
     void activate_tab(int index);

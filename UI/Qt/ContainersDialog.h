@@ -11,6 +11,7 @@
 #include <AK/StringView.h>
 #include <AK/Types.h>
 #include <AK/kmalloc.h>
+#include <LibURL/URL.h>
 
 #include <QDialog>
 #include <QIcon>
@@ -33,7 +34,11 @@ enum class IncludeNoContainer {
 // at its end.
 QMenu* create_containers_menu(QString const& title, QWidget* parent, IncludeNoContainer, Function<void(Optional<u32>)> on_pick);
 
-// Where the user makes, renames, recolours and removes containers.
+// A menu of the containers that the site of a page can always open in, with the one that it does checked. It is disabled
+// for a page that is on no site. Calls `on_pick` once the user picked another.
+QMenu* create_site_container_menu(QWidget* parent, Function<URL::URL()> page_url, Function<void(Optional<u32>)> on_pick);
+
+// Where the user makes, renames, recolours and removes containers, and sees which sites always open in each.
 class ContainersDialog final : public QDialog {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -55,10 +60,14 @@ private:
     void add_container();
     void edit_container();
     void remove_container();
+    void reload_sites();
+    void remove_site();
 
     QListWidget* m_list { nullptr };
     QPushButton* m_edit_button { nullptr };
     QPushButton* m_remove_button { nullptr };
+    QListWidget* m_sites { nullptr };
+    QPushButton* m_remove_site_button { nullptr };
 };
 
 }

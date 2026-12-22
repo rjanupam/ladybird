@@ -72,6 +72,52 @@ QMenu* create_containers_menu(QString const& title, QWidget* parent, IncludeNoCo
     return menu;
 }
 
+struct SiteContainerMenuHandlers : public RefCounted<SiteContainerMenuHandlers> {
+    SiteContainerMenuHandlers(Function<URL::URL()> page_url, Function<void(Optional<u32>)> on_pick)
+        : page_url(move(page_url))
+        , on_pick(move(on_pick))
+    {
+    }
+
+    Function<URL::URL()> page_url;
+    Function<void(Optional<u32>)> on_pick;
+};
+
+QMenu* create_site_container_menu(QWidget* parent, Function<URL::URL()> page_url, Function<void(Optional<u32>)> on_pick)
+{
+    auto* menu = new QMenu("Al&ways Open This Site in", parent);
+    auto handlers = make_ref_counted<SiteContainerMenuHandlers>(move(page_url), move(on_pick));
+    QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, handlers] {
+        menu->clear();
+        auto host = Containers::site_of(handlers->page_url());
+        auto const* current = host.has_value() ? Containers::the().container_of_site(*host) : nullptr;
+        auto current_id = current ? Optional<u32> { current->id } : Optional<u32> {};
+
+        auto add_choice = [&](QAction* action, Optional<u32> id) {
+            action->setEnabled(host.has_value());
+            action->setCheckable(true);
+            action->setChecked(host.has_value() && current_id == id);
+            QObject::connect(action, &QAction::triggered, menu, [menu, handlers, host, current_id, id] {
+                if (id == current_id)
+                    return;
+                if (Containers::the().assign_site(*host, id))
+                    handlers->on_pick(id);
+                else
+                    QMessageBox::warning(menu->parentWidget(), "Containers", "The container of the site could not be changed.");
+            });
+        };
+        add_choice(menu->addAction("Any Container"), {});
+        menu->addSeparator();
+        for (auto const& container : Containers::the().all())
+            add_choice(menu->addAction(container_icon(container.color), qstring_from_ak_string(container.name)), container.id);
+        if (!Containers::the().all().is_empty())
+            menu->addSeparator();
+        auto* manage = menu->addAction("Manage Containers…");
+        QObject::connect(manage, &QAction::triggered, menu, [menu] { Application::the().show_containers_dialog(menu->parentWidget()); });
+    });
+    return menu;
+}
+
 static QString capitalized(StringView name)
 {
     auto text = qstring_from_ak_string(name);
@@ -131,7 +177,10 @@ ContainersDialog::ContainersDialog(QWidget* parent)
 
     m_list = new QListWidget(this);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
-    connect(m_list, &QListWidget::itemSelectionChanged, this, [this] { update_buttons(); });
+    connect(m_list, &QListWidget::itemSelectionChanged, this, [this] {
+        update_buttons();
+        reload_sites();
+    });
     connect(m_list, &QListWidget::itemDoubleClicked, this, [this] { edit_container(); });
 
     auto* add_button = new QPushButton("Add…", this);
@@ -151,12 +200,24 @@ ContainersDialog::ContainersDialog(QWidget* parent)
     list_row->addWidget(m_list, 1);
     list_row->addLayout(side_buttons);
 
+    m_sites = new QListWidget(this);
+    m_sites->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_remove_site_button = new QPushButton("Remove Site", this);
+    connect(m_sites, &QListWidget::itemSelectionChanged, this, [this] { m_remove_site_button->setEnabled(!m_sites->selectedItems().isEmpty()); });
+    connect(m_remove_site_button, &QPushButton::clicked, this, [this] { remove_site(); });
+
+    auto* sites_row = new QHBoxLayout;
+    sites_row->addWidget(m_sites, 1);
+    sites_row->addWidget(m_remove_site_button, 0, Qt::AlignTop);
+
     auto* close_buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(close_buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(explanation);
     layout->addLayout(list_row);
+    layout->addWidget(new QLabel("Sites that always open in the selected container:", this));
+    layout->addLayout(sites_row);
     layout->addWidget(close_buttons);
 
     connect(&Containers::the(), &Containers::changed, this, [this] { reload(); });
@@ -174,6 +235,27 @@ void ContainersDialog::reload()
             item->setSelected(true);
     }
     update_buttons();
+    reload_sites();
+}
+
+void ContainersDialog::reload_sites()
+{
+    m_sites->clear();
+    auto id = selected_container_id();
+    if (auto const* container = id.has_value() ? Containers::the().find(*id) : nullptr) {
+        for (auto const& site : container->sites)
+            m_sites->addItem(qstring_from_ak_string(site));
+    }
+    m_remove_site_button->setEnabled(false);
+}
+
+void ContainersDialog::remove_site()
+{
+    auto items = m_sites->selectedItems();
+    if (items.isEmpty())
+        return;
+    if (!Containers::the().assign_site(ak_string_from_qstring(items.first()->text()), {}))
+        QMessageBox::warning(this, "Containers", "The site could not be removed.");
 }
 
 Optional<u32> ContainersDialog::selected_container_id() const

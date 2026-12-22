@@ -202,6 +202,15 @@ void Application::containers_did_change(WebView::ContainerChange change, WebView
         ui->send<Messages::HubClient::ContainersChanged>(ConnectionFromUI::containers());
 }
 
+bool Application::open_url_in_container_instead(WebView::ViewImplementation const& source_view, URL::URL const& url, WebView::ContainerId container_id, ReplacesSourceTab replaces_source_tab)
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui || !static_cast<View const&>(source_view).is_tab())
+        return false;
+    ui->send<Messages::HubClient::AppOpenUrlInContainerInstead>(url, container_id.value, source_view.view_id(), replaces_source_tab == ReplacesSourceTab::Yes);
+    return true;
+}
+
 void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt)
 {
     auto* ui = ConnectionFromUI::the();
