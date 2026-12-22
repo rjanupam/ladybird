@@ -2101,7 +2101,7 @@ ErrorOr<NonnullRefPtr<BrowsingSession>> Application::session_for_container(Conta
     auto session = BrowsingSession::create(SessionKind::Container, id);
 
     // NB: A container keeps permissions of its own, which start from the same defaults as the default session's.
-    session->permission_manager = PermissionManager::create_for_ordinary_session(LexicalPath::join(data_root.string(), "Permissions.json"sv).string());
+    session->permission_manager = PermissionManager::create_for_ordinary_session(application.container_permissions_path(id));
     session->permission_manager->register_observer(*application.m_permission_manager_observer);
     session->permission_manager->on_deadlines_changed = [] { the().schedule_permission_expiry(); };
     application.apply_permission_defaults(*session->permission_manager);
@@ -2115,6 +2115,36 @@ ErrorOr<NonnullRefPtr<BrowsingSession>> Application::session_for_container(Conta
     application.m_container_sessions.set(id.value, session->make_weak_ptr<BrowsingSession>());
     application.schedule_permission_expiry();
     return session;
+}
+
+void Application::with_permissions_of_container(ContainerId id, Function<void(PermissionManager&)> const& callback)
+{
+    if (!m_container_registry->container(id))
+        return;
+    if (auto open_session = m_container_sessions.find(id.value); open_session != m_container_sessions.end()) {
+        if (auto session = open_session->value.strong_ref()) {
+            callback(*session->permission_manager);
+            return;
+        }
+    }
+    callback(*PermissionManager::create_for_ordinary_session(container_permissions_path(id)));
+}
+
+static void notify_settings_pages(Function<void(SettingsUI&)> const& callback)
+{
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        client.for_each_page([&](WebContentPage& page) {
+            if (auto* settings_ui = as_if<SettingsUI>(page.web_ui().ptr()))
+                callback(*settings_ui);
+            return IterationDecision::Continue;
+        });
+        return IterationDecision::Continue;
+    });
+}
+
+void Application::containers_did_change(ContainerChange, Container const&)
+{
+    notify_settings_pages([](SettingsUI& settings_ui) { settings_ui.containers_changed({}); });
 }
 
 void Application::for_each_container_session(Function<void(BrowsingSession&)> const& callback)
@@ -2141,6 +2171,11 @@ void Application::for_each_container(Function<void(BrowsingSession&)> const& cal
 LexicalPath Application::container_data_root(ContainerId id) const
 {
     return LexicalPath::join(profile().paths().data, "Containers"sv, ByteString::number(id.value));
+}
+
+ByteString Application::container_permissions_path(ContainerId id) const
+{
+    return LexicalPath::join(container_data_root(id).string(), "Permissions.json"sv).string();
 }
 
 ErrorOr<void> Application::remove_container_files(ContainerId id)
@@ -3081,6 +3116,9 @@ ErrorOr<void> Application::launch_services()
 
     TRY(populate_persistent_session(*m_default_session, LexicalPath { profile().paths().data }));
     m_container_registry = ContainerRegistry::create(profile().paths().config);
+    m_container_registry->on_change = [this](ContainerChange change, Container const& container) {
+        containers_did_change(change, container);
+    };
     if (auto const& name = m_browser_options.container_name; name.has_value())
         TRY(open_container_of_run(*name));
 
@@ -4648,6 +4686,9 @@ void Application::permissions_changed(Badge<ApplicationPermissionManagerObserver
     });
     WorkerAgentManager::the().update_permission_snapshot(manager);
 
+    // NB: A settings page shows the permissions of every container, but observes only the default session itself.
+    notify_settings_pages([](SettingsUI& settings_ui) { settings_ui.containers_changed({}); });
+
     schedule_permission_expiry();
 }
 
@@ -4983,14 +5024,7 @@ DefaultBrowser& Application::default_browser()
 
     m_default_browser = create_default_browser();
     m_default_browser->on_status_change = [] {
-        WebContentClient::for_each_client([](WebContentClient& client) {
-            client.for_each_page([](WebContentPage& page) {
-                if (auto* settings_ui = as_if<SettingsUI>(page.web_ui().ptr()))
-                    settings_ui->default_browser_status_changed({});
-                return IterationDecision::Continue;
-            });
-            return IterationDecision::Continue;
-        });
+        notify_settings_pages([](SettingsUI& settings_ui) { settings_ui.default_browser_status_changed({}); });
     };
     return *m_default_browser;
 }

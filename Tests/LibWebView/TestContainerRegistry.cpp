@@ -86,6 +86,23 @@ TEST_CASE(refuses_what_makes_no_sense)
     EXPECT_EQ(registry->containers().size(), 1u);
 }
 
+TEST_CASE(tells_of_each_change_that_was_made)
+{
+    auto registry = ContainerRegistry::create(config_directory("changes"sv));
+    Vector<ByteString> changes;
+    registry->on_change = [&](ContainerChange change, Container const& container) {
+        auto kind = change == ContainerChange::Created ? "created"sv : change == ContainerChange::Updated ? "updated"sv
+                                                                                                          : "removed"sv;
+        changes.append(ByteString::formatted("{} {} {} {}", kind, container.name, container.color, registry->container(container.id) != nullptr));
+    };
+    auto id = MUST(registry->create_container("Work"sv, {}, {})).id;
+    EXPECT(registry->rename_container(id, {}).is_error());
+    MUST(registry->rename_container(id, "Job"sv));
+    MUST(registry->set_container_appearance(id, "red"sv, {}));
+    MUST(registry->remove_container(id));
+    EXPECT_EQ(changes, (Vector<ByteString> { "created Work blue true", "updated Job blue true", "updated Job red true", "removed Job red false" }));
+}
+
 TEST_CASE(a_damaged_file_leaves_no_containers)
 {
     auto directory = config_directory("damaged"sv);

@@ -26,7 +26,7 @@ PERMISSIONS = [
 
 
 @contextmanager
-def run_browser(webdriver_binary, settings, decisions=()):
+def run_browser(webdriver_binary, settings, decisions=(), containers=()):
     with tempfile.TemporaryDirectory() as directory:
         config = Path(directory) / "config"
         config.mkdir()
@@ -42,6 +42,10 @@ def run_browser(webdriver_binary, settings, decisions=()):
                 }
             )
         )
+
+        if containers:
+            registry = {"next_id": len(containers) + 1, "containers": list(containers)}
+            (config / "Containers.json").write_text(json.dumps(registry))
 
         process, port = helpers["launch_webdriver"](webdriver_binary, "--headless", "--profile-path", directory)
         session = None
@@ -346,6 +350,67 @@ def check_site_settings(webdriver_binary):
         print("PASS: shared site settings add, change, remove, and clear permissions and autoplay exceptions")
 
 
+def check_container_site_settings(webdriver_binary):
+    decision = {"origin": "https://example.com", "permission": "microphone", "decision": "allow"}
+    containers = [{"id": 1, "name": "Work"}, {"id": 2, "name": "Home"}]
+    with run_browser(webdriver_binary, {}, [decision], containers) as (command, script, _, permissions_file):
+        data = permissions_file.parent.parent / "data" / "Containers"
+
+        def wait_for_rows(expected):
+            deadline = time.monotonic() + 5
+            while True:
+                rows = script("""
+                    return Array.from(document.querySelectorAll('#site-settings .dialog-list-item')).map(row => [
+                        row.dataset.filter,
+                        row.querySelector('.site-settings-container-name')?.textContent ?? null,
+                        row.querySelector('select').value,
+                    ]);
+                """)
+                if rows == expected:
+                    return
+                assert time.monotonic() < deadline, (rows, expected)
+                time.sleep(0.05)
+
+        def wait_for_decision(container, expected):
+            wait_for_saved(
+                data / str(container) / "Permissions.json",
+                lambda saved: [entry["decision"] for entry in saved["decisions"]] == expected,
+            )
+
+        command("url", {"url": "about:settings#microphone"})
+        wait_for_rows([["https://example.com", None, "allow"]])
+
+        # A site has a policy of its own in each container, whether the container is open or not.
+        script("""
+            document.querySelector('#site-settings-input').value = 'https://example.com';
+            document.querySelector('#site-settings-container').value = '2';
+            document.querySelector('#site-settings-decision').value = 'block';
+            document.querySelector('#site-settings-add').click();
+        """)
+        wait_for_decision(2, ["block"])
+        wait_for_rows([["https://example.com", None, "allow"], ["https://example.com", "Home", "block"]])
+        assert not (data / "1" / "Permissions.json").exists()
+        assert json.loads(permissions_file.read_text())["decisions"] == [decision]
+
+        script("""
+            const select = document.querySelector('[data-container="2"] select');
+            select.value = 'allow';
+            select.dispatchEvent(new Event('change'));
+        """)
+        wait_for_decision(2, ["allow"])
+        script("document.querySelector('[data-container=\"2\"] button').click();")
+        wait_for_decision(2, [])
+        wait_for_rows([["https://example.com", None, "allow"]])
+
+        # Autoplay has no policies of the containers.
+        assert not script("return document.querySelector('#site-settings-container').classList.contains('hidden');")
+        script("location.hash = 'autoplay';")
+        wait_for_rows([])
+        assert script("return document.querySelector('#site-settings-container').classList.contains('hidden');")
+
+    print("PASS: site settings show and change the permissions of each container")
+
+
 def run_test(webdriver_binary):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -364,6 +429,7 @@ def run_test(webdriver_binary):
         finally:
             server.shutdown()
     check_site_settings(webdriver_binary)
+    check_container_site_settings(webdriver_binary)
 
 
 if __name__ == "__main__":

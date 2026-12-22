@@ -315,6 +315,10 @@
                 gap: 10px;
             }
 
+            #site-settings .site-settings-container-name {
+                opacity: 0.6;
+            }
+
             #site-settings .dialog-list-item .dialog-button svg {
                 display: block;
                 width: 16px;
@@ -1754,6 +1758,7 @@
                 <div id="site-settings-list" class="dialog-list"></div>
                 <div class="dialog-controls">
                     <input id="site-settings-input" type="text" placeholder="https://example.com" spellcheck="false" />
+                    <select id="site-settings-container" class="hidden" aria-label="Container"></select>
                     <select id="site-settings-decision" aria-label="Site policy"></select>
                     <button id="site-settings-add" class="primary-button">Add&nbsp;site</button>
                 </div>

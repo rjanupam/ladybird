@@ -41,6 +41,8 @@ class WEBVIEW_API SettingsUI final
 
 public:
     void default_browser_status_changed(Badge<Application>) { broadcast_settings_change(); }
+    // Their names and colors, or the permissions that sites have in them.
+    void containers_changed(Badge<Application>) { broadcast_settings_change(); }
     void platform_passkeys_did_change(Badge<AuthenticatorManager>);
 
 private:
@@ -91,6 +93,7 @@ private:
 
     void load_forcibly_enabled_site_settings();
     void set_site_setting_policy(JsonValue const&);
+    void with_permissions_of_site_setting(JsonObject const&, Function<void(PermissionManager&)> const&);
     void add_site_setting_filter(JsonValue const&);
     void remove_site_setting_filter(JsonValue const&);
     void remove_all_site_setting_filters(JsonValue const&);

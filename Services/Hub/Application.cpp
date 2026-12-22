@@ -195,6 +195,13 @@ void Application::extensions_did_change()
     send_extension_shortcuts_to_ui();
 }
 
+void Application::containers_did_change(WebView::ContainerChange change, WebView::Container const& container)
+{
+    WebView::Application::containers_did_change(change, container);
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::ContainersChanged>(ConnectionFromUI::containers());
+}
+
 void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt)
 {
     auto* ui = ConnectionFromUI::the();
