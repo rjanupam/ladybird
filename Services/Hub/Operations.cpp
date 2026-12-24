@@ -276,10 +276,10 @@ bool hub_remove_container(u32 container_id)
 
 bool hub_assign_site_to_container(Arguments::AssignSiteToContainer& arguments)
 {
-    auto& [host, container_id] = arguments;
+    auto& [site, container_id] = arguments;
     auto id = container_id.map([](auto value) { return WebView::ContainerId { .value = value }; });
-    if (auto result = WebView::Application::container_registry().assign_site(host.to_byte_string(), id); result.is_error()) {
-        warnln("Unable to change the container that '{}' always opens in: {}", host, result.error());
+    if (auto result = WebView::Application::container_registry().assign_site(site.to_byte_string(), id); result.is_error()) {
+        warnln("Unable to change the container that '{}' always opens in: {}", site, result.error());
         return false;
     }
     return true;

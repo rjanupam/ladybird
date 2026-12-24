@@ -98,6 +98,28 @@ TEST_CASE(a_site_has_at_most_one_container)
     EXPECT(!registry->container_of_site("b.example"sv).has_value());
 }
 
+TEST_CASE(a_site_can_include_its_subdomains)
+{
+    auto directory = config_directory("subdomains"sv);
+    ContainerId work;
+    ContainerId home;
+    {
+        auto registry = ContainerRegistry::create(directory);
+        work = MUST(registry->create_container("Work"sv, {}, {})).id;
+        home = MUST(registry->create_container("Home"sv, {}, {})).id;
+        MUST(registry->assign_site("*.a.example"sv, work));
+        MUST(registry->assign_site("own.a.example"sv, home));
+    }
+    // NB: A site that another covers is a site of its own, also when read back.
+    auto registry = ContainerRegistry::create(directory);
+    EXPECT(registry->container_of_site("a.example"sv) == work);
+    EXPECT(registry->container_of_site("deep.sub.a.example"sv) == work);
+    EXPECT(registry->container_of_site("own.a.example"sv) == home);
+    EXPECT(!registry->container_of_site("nota.example"sv).has_value());
+    MUST(registry->assign_site("own.a.example"sv, {}));
+    EXPECT(registry->container_of_site("own.a.example"sv) == work);
+}
+
 TEST_CASE(damaged_entries_are_left_out)
 {
     auto directory = config_directory("entries"sv);

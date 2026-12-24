@@ -354,7 +354,7 @@ struct Hub::ContainerDescription {
     String name;
     String color;
     String icon;
-    // The hosts of the sites that always open in it.
+    // The sites that always open in it, as LibWebCommon/WebView/ContainerSites.h has them.
     Vector<String> sites;
 }
 

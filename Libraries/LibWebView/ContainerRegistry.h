@@ -29,7 +29,8 @@ struct Container {
     ByteString color;
     ByteString icon;
 
-    // The hosts of the sites that always open in the container, each of which has at most one.
+    // The sites that always open in the container, each of which has at most one. See ContainerSites.h for how they are
+    // written.
     Vector<ByteString> sites {};
 };
 
@@ -64,11 +65,11 @@ public:
     ErrorOr<void> move_containers(ReadonlySpan<ContainerId>, Optional<size_t> position);
     ErrorOr<void> remove_container(ContainerId);
 
-    // NB: As in Firefox, a site is one exact host, on any port. Subdomains often are different services, which the user
-    //     may want in different containers.
+    // The container that the host always opens in, on any port. A site covers subdomains only if it says so, as they
+    // often are different services, which the user may want in different containers.
     Optional<ContainerId> container_of_site(StringView host) const;
     // Takes the site away from the container it had, if any. With no container, it opens wherever it is opened from.
-    ErrorOr<void> assign_site(ByteString host, Optional<ContainerId>);
+    ErrorOr<void> assign_site(ByteString site, Optional<ContainerId>);
 
     // Called once a change took effect, with the container as it is now, or as it was before it was removed.
     Function<void(ContainerChange, Container const&)> on_change;
@@ -80,6 +81,8 @@ private:
     ErrorOr<void> save(Vector<Container> const&, u32 next_id) const;
     ErrorOr<void> commit(Vector<Container>, u32 next_id, ContainerChange, Container const&);
     Optional<size_t> index_of(ContainerId) const;
+    // The container that lists this very site, rather than one that covers it.
+    Optional<ContainerId> container_listing_site(StringView site) const;
 
     ByteString m_path;
     Vector<Container> m_containers;

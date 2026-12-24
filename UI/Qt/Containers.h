@@ -38,9 +38,17 @@ public:
 
     // The host that the containers know the site of the URL by. Only a page of the web is on a site.
     static Optional<String> site_of(URL::URL const&);
-    Hub::ContainerDescription const* container_of_site(String const& host) const;
+    // The container that the host always opens in, and the site that says so: the host, or a domain that it is under.
+    struct SiteAssignment {
+        u32 container_id { 0 };
+        String site;
+        bool includes_subdomains { false };
+    };
+    Optional<SiteAssignment> assignment_of_host(String const& host) const;
+    // The site that covers the whole domain that the URL is under. An address or a name like localhost has none.
+    static Optional<String> site_with_subdomains_of(URL::URL const&);
     // Has the site always open in the container, or with none, wherever it is opened from.
-    bool assign_site(String const& host, Optional<u32> id);
+    bool assign_site(String const& site, Optional<u32> id);
 
     // Asks the Hub for the containers, such as at startup.
     void refresh();

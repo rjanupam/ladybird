@@ -166,7 +166,7 @@ endpoint HubServer
     // NB: Refused while any view still shows the container.
     remove_container(u32 container_id) => (bool removed)
     // Has the site always open in the container, or with none, wherever it is opened from.
-    assign_site_to_container(String host, Optional<u32> container_id) => (bool assigned)
+    assign_site_to_container(String site, Optional<u32> container_id) => (bool assigned)
     ui_did_start() =|
     add_web_ui_page(String host, String title) =|
     send_web_ui_message(u64 web_ui_id, String name, JsonValue data) =|
