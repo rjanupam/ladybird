@@ -5,6 +5,7 @@
  */
 
 #include <AK/Array.h>
+#include <LibWebCommon/WebView/ContainerSites.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/Containers.h>
 #include <UI/Qt/HubConnection.h>
@@ -91,13 +92,25 @@ Optional<String> Containers::site_of(URL::URL const& url)
     return MUST(String::from_utf8(url.serialized_host()));
 }
 
-Hub::ContainerDescription const* Containers::container_of_site(String const& host) const
+Optional<Containers::SiteAssignment> Containers::assignment_of_host(String const& host) const
 {
-    for (auto const& container : m_containers) {
-        if (container.sites.contains_slow(host))
-            return &container;
-    }
-    return nullptr;
+    auto match = WebView::find_container_of_host(m_containers, host);
+    if (!match.container)
+        return {};
+    return SiteAssignment {
+        .container_id = match.container->id,
+        .site = *match.site,
+        .includes_subdomains = match.site->bytes_as_string_view().starts_with(WebView::container_site_wildcard),
+    };
+}
+
+Optional<String> Containers::site_with_subdomains_of(URL::URL const& url)
+{
+    if (!site_of(url).has_value() || !url.host().has_value())
+        return {};
+    return url.host()->registrable_domain().map([](auto const& domain) {
+        return MUST(String::formatted("{}{}", WebView::container_site_wildcard, domain));
+    });
 }
 
 static bool any_tab_is_in_container(u32 id)
@@ -160,9 +173,9 @@ bool Containers::remove(u32 id)
     return HubConnection::the().remove_container(id);
 }
 
-bool Containers::assign_site(String const& host, Optional<u32> id)
+bool Containers::assign_site(String const& site, Optional<u32> id)
 {
-    return HubConnection::the().assign_site_to_container(host, id);
+    return HubConnection::the().assign_site_to_container(site, id);
 }
 
 }

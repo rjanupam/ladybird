@@ -11,6 +11,7 @@
 #include <AK/LexicalPath.h>
 #include <AK/NumericLimits.h>
 #include <AK/StdLibExtras.h>
+#include <LibWebCommon/WebView/ContainerSites.h>
 #include <LibWebView/ContainerRegistry.h>
 #include <LibWebView/Utilities.h>
 
@@ -62,12 +63,12 @@ ErrorOr<void> ContainerRegistry::load()
 
         Vector<ByteString> sites;
         if (auto stored_sites = object.get_array("sites"sv); stored_sites.has_value()) {
-            stored_sites->for_each([&](JsonValue const& site) {
-                if (!site.is_string() || site.as_string().is_empty())
+            stored_sites->for_each([&](JsonValue const& value) {
+                if (!value.is_string() || value.as_string().is_empty())
                     return;
-                auto host = site.as_string().to_byte_string();
-                if (!container_of_site(host).has_value() && !sites.contains_slow(host))
-                    sites.append(move(host));
+                auto site = value.as_string().to_byte_string();
+                if (!container_listing_site(site).has_value() && !sites.contains_slow(site))
+                    sites.append(move(site));
             });
         }
 
@@ -142,18 +143,25 @@ Container const* ContainerRegistry::container(ContainerId id) const
 
 Optional<ContainerId> ContainerRegistry::container_of_site(StringView host) const
 {
+    if (auto const* container = find_container_of_host(m_containers, host).container)
+        return container->id;
+    return {};
+}
+
+Optional<ContainerId> ContainerRegistry::container_listing_site(StringView site) const
+{
     for (auto const& container : m_containers) {
-        if (container.sites.contains_slow(host))
+        if (container.sites.contains_slow(site))
             return container.id;
     }
     return {};
 }
 
-ErrorOr<void> ContainerRegistry::assign_site(ByteString host, Optional<ContainerId> id)
+ErrorOr<void> ContainerRegistry::assign_site(ByteString site, Optional<ContainerId> id)
 {
-    if (host.is_empty())
+    if (site.is_empty() || site == container_site_wildcard)
         return Error::from_string_literal("A site needs a host");
-    auto previous_id = container_of_site(host);
+    auto previous_id = container_listing_site(site);
     if (previous_id == id)
         return {};
 
@@ -161,14 +169,14 @@ ErrorOr<void> ContainerRegistry::assign_site(ByteString host, Optional<Container
     Container changed_container;
     if (previous_id.has_value()) {
         auto& previous = containers[*index_of(*previous_id)];
-        previous.sites.remove_first_matching([&](auto const& site) { return site == host; });
+        previous.sites.remove_first_matching([&](auto const& other) { return other == site; });
         changed_container = previous;
     }
     if (id.has_value()) {
         auto index = index_of(*id);
         if (!index.has_value())
             return Error::from_string_literal("No such container");
-        containers[*index].sites.append(move(host));
+        containers[*index].sites.append(move(site));
         changed_container = containers[*index];
     }
     return commit(move(containers), m_next_id, ContainerChange::SitesChanged, changed_container);

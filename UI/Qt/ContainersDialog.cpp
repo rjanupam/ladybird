@@ -5,6 +5,7 @@
  */
 
 #include <AK/RefCounted.h>
+#include <LibWebCommon/WebView/ContainerSites.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Containers.h>
 #include <UI/Qt/ContainersDialog.h>
@@ -89,18 +90,21 @@ QMenu* create_site_container_menu(QWidget* parent, Function<URL::URL()> page_url
     auto handlers = make_ref_counted<SiteContainerMenuHandlers>(move(page_url), move(on_pick));
     QObject::connect(menu, &QMenu::aboutToShow, menu, [menu, handlers] {
         menu->clear();
-        auto host = Containers::site_of(handlers->page_url());
-        auto const* current = host.has_value() ? Containers::the().container_of_site(*host) : nullptr;
-        auto current_id = current ? Optional<u32> { current->id } : Optional<u32> {};
+        auto page_url = handlers->page_url();
+        auto host = Containers::site_of(page_url);
+        auto current = host.has_value() ? Containers::the().assignment_of_host(*host) : Optional<Containers::SiteAssignment> {};
+        auto current_id = current.map([](auto const& assignment) { return assignment.container_id; });
+        // NB: What is picked is for what the menu shows: the whole domain, if that is what has a container now.
+        auto site = current.has_value() ? Optional<String> { current->site } : host;
 
         auto add_choice = [&](QAction* action, Optional<u32> id) {
             action->setEnabled(host.has_value());
             action->setCheckable(true);
             action->setChecked(host.has_value() && current_id == id);
-            QObject::connect(action, &QAction::triggered, menu, [menu, handlers, host, current_id, id] {
+            QObject::connect(action, &QAction::triggered, menu, [menu, handlers, site, current_id, id] {
                 if (id == current_id)
                     return;
-                if (Containers::the().assign_site(*host, id))
+                if (Containers::the().assign_site(*site, id))
                     handlers->on_pick(id);
                 else
                     QMessageBox::warning(menu->parentWidget(), "Containers", "The container of the site could not be changed.");
@@ -110,6 +114,20 @@ QMenu* create_site_container_menu(QWidget* parent, Function<URL::URL()> page_url
         menu->addSeparator();
         for (auto const& container : Containers::the().all())
             add_choice(menu->addAction(container_icon(container.color), qstring_from_ak_string(container.name)), container.id);
+        if (auto whole_domain = Containers::site_with_subdomains_of(page_url); whole_domain.has_value()) {
+            menu->addSeparator();
+            auto domain = whole_domain->bytes_as_string_view().substring_view(WebView::container_site_wildcard.length());
+            auto* action = menu->addAction(qformatted("Include All of {}", domain));
+            action->setCheckable(true);
+            action->setEnabled(current.has_value());
+            action->setChecked(current.has_value() && current->includes_subdomains);
+            QObject::connect(action, &QAction::triggered, menu, [menu, host, current, whole_domain] {
+                // NB: The new site is there before the old one goes, so the page's host has its container throughout.
+                auto const& new_site = current->includes_subdomains ? *host : *whole_domain;
+                if (!Containers::the().assign_site(new_site, current->container_id) || !Containers::the().assign_site(current->site, {}))
+                    QMessageBox::warning(menu->parentWidget(), "Containers", "The container of the site could not be changed.");
+            });
+        }
         if (!Containers::the().all().is_empty())
             menu->addSeparator();
         auto* manage = menu->addAction("Manage Containers…");
@@ -243,8 +261,15 @@ void ContainersDialog::reload_sites()
     m_sites->clear();
     auto id = selected_container_id();
     if (auto const* container = id.has_value() ? Containers::the().find(*id) : nullptr) {
-        for (auto const& site : container->sites)
-            m_sites->addItem(qstring_from_ak_string(site));
+        for (auto const& site : container->sites) {
+            auto text = site.bytes_as_string_view();
+            auto* item = new QListWidgetItem(m_sites);
+            item->setData(Qt::UserRole, qstring_from_ak_string(site));
+            if (text.starts_with(WebView::container_site_wildcard))
+                item->setText(qformatted("{} and its subdomains", text.substring_view(WebView::container_site_wildcard.length())));
+            else
+                item->setText(qstring_from_ak_string(site));
+        }
     }
     m_remove_site_button->setEnabled(false);
 }
@@ -254,7 +279,7 @@ void ContainersDialog::remove_site()
     auto items = m_sites->selectedItems();
     if (items.isEmpty())
         return;
-    if (!Containers::the().assign_site(ak_string_from_qstring(items.first()->text()), {}))
+    if (!Containers::the().assign_site(ak_string_from_qstring(items.first()->data(Qt::UserRole).toString()), {}))
         QMessageBox::warning(this, "Containers", "The site could not be removed.");
 }
 
