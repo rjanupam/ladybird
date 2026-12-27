@@ -1531,7 +1531,9 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 
     // 21. If el does not have a src content attribute, and the Should element's inline behavior be blocked by Content
     //     Security Policy? algorithm returns "Blocked" when given el, cspType, and source text, then return [CSP]
-    if !has_source_attribute(main_thread, element) {
+    // INTEROP: The policies of a page do not govern an inline script that script of a wrapper world other than the main
+    //          one, such as the content script of an extension, inserts with a text of its own.
+    if !has_source_attribute(main_thread, element) && !is_inline_script_of_other_world(core) {
         let source_text = core.script_text.borrow().clone();
         // SAFETY: The element is live, and the string lives for the call.
         if unsafe {
@@ -1890,6 +1892,17 @@ pub(crate) fn svg_attribute_change_steps(
     if local_name == ak::fly_string_raw!("async") {
         set_force_async(main_thread, element, false);
     }
+}
+
+/// Whether script of a wrapper world other than the main one is running, and gave the script element its text. This does
+/// not hold where the parser or script of the main world gave the element its text, even if script of another world
+/// inserts it.
+fn is_inline_script_of_other_world(core: &ScriptCore) -> bool {
+    // SAFETY: The service only reads the running execution context.
+    let other_world_is_running = unsafe { web_html_script_element_running_script_is_of_other_world() };
+    other_world_is_running
+        && core.has(SCRIPT_CHILDREN_CHANGED_BY_API)
+        && !core.has(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD)
 }
 
 /// The script HTML element post-connection steps, given `inserted_node`, a script element.

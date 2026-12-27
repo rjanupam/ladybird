@@ -1,0 +1,6 @@
+main world: blocked
+extension: ran
+extension text node: ran
+main world text, inserted by extension: blocked
+extension text, inserted by main world: blocked
+extension text, edited by main world: blocked
