@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-test'">
+<div id="container"></div>
+<script nonce="test">
+    // The Content Security Policy of the page governs the inline scripts of the main world, but not those that script of
+    // a world other than the main one inserts with a text of its own. It still governs a script whose text the main world
+    // set or changed, and one that the main world inserts.
+    var ran = [];
+    asyncTest(async done => {
+        const container = document.getElementById("container");
+        const insertScript = name => {
+            const script = document.createElement("script");
+            script.textContent = `ran.push("${name}");`;
+            document.getElementById("container").appendChild(script);
+        };
+        const report = name => println(`${name}: ${ran.includes(name) ? "ran" : "blocked"}`);
+
+        insertScript("main world");
+        report("main world");
+
+        await internals.evaluateInWorld("extension", `(${insertScript})("extension")`);
+        report("extension");
+
+        await internals.evaluateInWorld(
+            "extension",
+            `(() => {
+                const script = document.createElement("script");
+                script.appendChild(document.createTextNode('ran.push("extension text node");'));
+                document.getElementById("container").appendChild(script);
+            })()`
+        );
+        report("extension text node");
+
+        // Scripts that do not run until they lose their type, so that one world can make them and the other insert them.
+        const makeInertScript = (id, name) => {
+            const script = document.createElement("script");
+            script.id = id;
+            script.type = "text/plain";
+            script.textContent = `ran.push("${name}");`;
+            document.getElementById("container").appendChild(script);
+        };
+        const insertAgain = id => {
+            const script = document.getElementById(id);
+            script.remove();
+            script.removeAttribute("type");
+            document.getElementById("container").appendChild(script);
+        };
+
+        makeInertScript("page-script", "main world text, inserted by extension");
+        await internals.evaluateInWorld("extension", `(${insertAgain})("page-script")`);
+        report("main world text, inserted by extension");
+
+        await internals.evaluateInWorld(
+            "extension",
+            `(${makeInertScript})("extension-script", "extension text, inserted by main world")`
+        );
+        insertAgain("extension-script");
+        report("extension text, inserted by main world");
+
+        await internals.evaluateInWorld(
+            "extension",
+            `(${makeInertScript})("edited-script", "extension text, edited by main world")`
+        );
+        document.getElementById("edited-script").firstChild.data += " ";
+        await internals.evaluateInWorld("extension", `(${insertAgain})("edited-script")`);
+        report("extension text, edited by main world");
+
+        container.remove();
+        done();
+    });
+</script>
