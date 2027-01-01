@@ -48,6 +48,26 @@ def main():
         }
         assert call("contextualIdentities.get", "firefox-container-1") == {"result": work}
         assert call("contextualIdentities.query", {}) == {"result": [work]}
+        assert call("contextualIdentities.getSupportedColors") == {
+            "result": ["blue", "turquoise", "green", "yellow", "orange", "red", "pink", "purple", "toolbar"]
+        }
+        assert call("contextualIdentities.getSupportedIcons") == {
+            "result": [
+                "fingerprint",
+                "briefcase",
+                "dollar",
+                "cart",
+                "circle",
+                "gift",
+                "vacation",
+                "food",
+                "fruit",
+                "pet",
+                "tree",
+                "chill",
+                "fence",
+            ]
+        }
 
         # The containers of extensions are those of the user, and of the profile.
         bank = call("contextualIdentities.create", {"name": "Bank", "color": "green", "icon": "dollar"})["result"]

@@ -608,6 +608,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             Some(SMALL_ARGUMENTS_LENGTH + 6 * contextual_identities::MAX_NAME_LENGTH)
         }
         ("contextualIdentities", "move") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
+        ("contextualIdentities", "getSupportedColors" | "getSupportedIcons") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The URL of a download may be a long data: URL, which downloads checks once parsed. JSON writes a byte
         //     of a URL in at most two, as only quotes and backslashes need escaping in one.
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),

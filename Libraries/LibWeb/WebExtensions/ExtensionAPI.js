@@ -3398,41 +3398,6 @@
             onUpdated: makeEvent().event,
         };
 
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities
-        // Neither the default nor the private cookie store is a container. Extensions such as Sidebery
-        // and Simple Tab Groups enumerate containers even when there are none.
-        if (hasPermission("contextualIdentities")) {
-            const missingIdentity = stubFunction(isChrome, args => {
-                throw new ErrorConstructor(`Invalid contextual identity: ${args[0]}`);
-            });
-            api.contextualIdentities = {
-                query: stubFunction(isChrome, args => {
-                    const { name } = queryObject(args, "contextualIdentities.query", ["name"], "details");
-                    if (name != null && typeof name !== "string")
-                        throw new TypeErrorConstructor("The name is not a string");
-                    return [];
-                }),
-                // No containers means there are no colors or icons to offer in a container editor.
-                getSupportedColors: stubFunction(
-                    isChrome,
-                    atMostArguments("contextualIdentities.getSupportedColors", 0, () => [])
-                ),
-                getSupportedIcons: stubFunction(
-                    isChrome,
-                    atMostArguments("contextualIdentities.getSupportedIcons", 0, () => [])
-                ),
-                get: missingIdentity,
-                update: missingIdentity,
-                remove: missingIdentity,
-                create: stubFunction(isChrome, () => {
-                    throw new ErrorConstructor("Contextual identities are currently disabled");
-                }),
-                onCreated: makeEvent().event,
-                onUpdated: makeEvent().event,
-                onRemoved: makeEvent().event,
-            };
-        }
-
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabGroups
         // Every tab has TAB_GROUP_ID_NONE. Tree Style Tab subscribes to group events even when
         // there are no groups.
@@ -4118,11 +4083,19 @@
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities
         if (hasPermission("contextualIdentities")) {
-            const identitiesFunction = hubFunctions("contextualIdentities", takesCallbacks);
+            const identitiesFunction = hubFunctions("contextualIdentities");
             const firstTwoArguments = args => [args[0], args[1]];
             api.contextualIdentities = {
                 get: identitiesFunction("get"),
                 query: identitiesFunction("query"),
+                getSupportedColors: identitiesFunction(
+                    "getSupportedColors",
+                    atMostArguments("contextualIdentities.getSupportedColors", 0, () => [])
+                ),
+                getSupportedIcons: identitiesFunction(
+                    "getSupportedIcons",
+                    atMostArguments("contextualIdentities.getSupportedIcons", 0, () => [])
+                ),
                 create: identitiesFunction("create"),
                 update: identitiesFunction("update", firstTwoArguments),
                 remove: identitiesFunction("remove"),

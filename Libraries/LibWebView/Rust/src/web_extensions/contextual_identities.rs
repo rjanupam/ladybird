@@ -221,7 +221,14 @@ pub fn handle(function: &str, arguments: &[Value], containers: &[Container]) -> 
             };
             Ok(Outcome::Move { ids: moved, position })
         }
-        ("get" | "query" | "create" | "update" | "remove" | "move", _) => Err("Wrong number of arguments".to_owned()),
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities/getSupportedColors
+        ("getSupportedColors", []) => Ok(Outcome::Result(COLORS.iter().map(|(name, _)| *name).collect())),
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities/getSupportedIcons
+        ("getSupportedIcons", []) => Ok(Outcome::Result(ICONS.iter().copied().collect())),
+        (
+            "get" | "query" | "create" | "update" | "remove" | "move" | "getSupportedColors" | "getSupportedIcons",
+            _,
+        ) => Err("Wrong number of arguments".to_owned()),
         _ => Err(format!("contextualIdentities.{function}() is not supported")),
     }
 }
@@ -353,5 +360,49 @@ mod tests {
         assert!(call("move", json!(["firefox-container-3", -2])).is_err());
         assert!(call("move", json!([["firefox-container-3", "firefox-container-3"], 0])).is_err());
         assert!(call("move", json!(["firefox-container-3"])).is_err());
+    }
+
+    #[test]
+    fn supported_colors_and_icons_match_the_accepted_values() {
+        assert_eq!(
+            call("getSupportedColors", json!([])),
+            Ok(Outcome::Result(json!([
+                "blue",
+                "turquoise",
+                "green",
+                "yellow",
+                "orange",
+                "red",
+                "pink",
+                "purple",
+                "toolbar",
+            ])))
+        );
+        assert_eq!(
+            call("getSupportedIcons", json!([])),
+            Ok(Outcome::Result(json!([
+                "fingerprint",
+                "briefcase",
+                "dollar",
+                "cart",
+                "circle",
+                "gift",
+                "vacation",
+                "food",
+                "fruit",
+                "pet",
+                "tree",
+                "chill",
+                "fence",
+            ])))
+        );
+        assert_eq!(
+            call("getSupportedColors", json!([1])),
+            Err("Wrong number of arguments".to_owned())
+        );
+        assert_eq!(
+            call("getSupportedIcons", json!([1])),
+            Err("Wrong number of arguments".to_owned())
+        );
     }
 }
